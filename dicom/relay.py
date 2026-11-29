@@ -738,6 +738,21 @@ class RelayPipeline:
                     pass
         return outcome
 
+    def quarantined_patient(self, qid: str) -> dict | None:
+        """Original Patient ID / name of a quarantined instance (for registering)."""
+        path = self.quarantine_path(qid)
+        if not path:
+            return None
+        import pydicom
+        try:
+            ds = pydicom.dcmread(path, stop_before_pixels=True,
+                                 specific_tags=["PatientID", "PatientName", "PatientBirthDate"])
+        except Exception:
+            return None
+        return {"patient_id": str(getattr(ds, "PatientID", "") or "").strip(),
+                "patient_name": str(getattr(ds, "PatientName", "") or "").strip(),
+                "birth_date": str(getattr(ds, "PatientBirthDate", "") or "").strip()}
+
     def delete_quarantined(self, qid: str) -> bool:
         path = self.quarantine_path(qid)
         if not path:

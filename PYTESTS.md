@@ -99,6 +99,7 @@ Tests for the de-identification relay (`dicom/deid/*`, `dicom/relay.py`, `web/ro
 | `TestKeyStore` | Study number assignment, manual registration and conflicts, pre-registered-only mode, exact-match lookup both directions, CSV import/export. |
 | `TestRelayEndToEnd` | Real DICOM associations on localhost: a fake PACS sends to the relay and receives the de-identified study back; anonymise mode keeps no link; unknown ultrasound is quarantined, then released with a new rule; filters; unknown sender; destination down and retried; validation. |
 | `TestRelayApi` | Pipeline CRUD, registry import/export, lookup audit, rule editing, admin/user permissions. |
+| `TestKeyListCorrections` / `TestKeyListApi` | Correcting and deleting key list entries (conflicts, not found, studies count), paging beyond 100 patients, and registering a quarantined patient followed by automatic release to the PACS. |
 | `TestCtpImport` | RSNA CTP import: config.xml stages, XML and properties anonymizer scripts, lookup table, filter comments, pixel scripts (built-in entries skipped, negative regions), ZIP unpacking with path-traversal guard, missing-file reporting. |
 | `TestCtpImportApi` | Preview saves nothing, apply is all-or-nothing on validation errors, creates presets, registry entries and rules. |
 

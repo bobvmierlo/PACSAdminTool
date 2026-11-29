@@ -489,7 +489,7 @@ An always-on de-identification gateway, modelled on RSNA CTP and Karnak. Anyone 
 5. **Sends the result** back to the PACS it came from (matched by calling AE title in Remote AE presets) or to a fixed preset, in batches, retrying with back-off until delivered.
 
 **Pseudonymise or anonymise.**
-- *Pseudonymise*: the patient gets a study number (`PREFIX` + counter, e.g. `STUDY-0001`), stored in the key list. Pre-register included patients by CSV import, or let the relay assign the next number; a pipeline can also accept *only* pre-registered patients (others are quarantined).
+- *Pseudonymise*: the patient gets a study number (`PREFIX` + counter, e.g. `STUDY-0001`), stored in the key list. Register patients by hand (original patient ID, optional study number and name — empty means the next number), by CSV import, or let the relay assign the next number; a pipeline can also accept *only* pre-registered patients (others are quarantined, and can be registered and released straight from the quarantine list). Administrators can correct a key list entry (e.g. a typo in the patient ID) or delete it; the tool warns when studies were already sent under that study number, because those keep the values they were sent with.
 - *Anonymise*: a one-way code (per patient or per study); no key list is kept.
 
 **Looking up the original patient.** In the *Look up original patient* card, enter a study number, new or original accession number, study UID or original patient ID. Per pipeline you choose whether all users or only administrators may do this; every lookup, key-list view and export is written to the audit log.

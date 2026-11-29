@@ -236,6 +236,53 @@ def relay_patient_add(pid):
     return jsonify({"ok": True, "pseudo_id": pseudo})
 
 
+@bp.route("/api/relay/pipelines/<pid>/patients/update", methods=["POST"])
+@require_admin
+def relay_patient_update(pid):
+    """Correct a key list row (typo in the patient ID, other study number, name)."""
+    from dicom.deid.store import PseudonymConflict
+    err = _ready()
+    if err:
+        return err
+    if _pipeline_cfg(pid) is None:
+        return _not_found()
+    body = request.get_json(silent=True) or {}
+    try:
+        res = _mgr().store.update_patient(
+            pid, body.get("original_id", ""),
+            new_original_id=body.get("new_original_id", ""),
+            new_pseudo_id=body.get("pseudo_id", ""), name=body.get("name", ""))
+    except LookupError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 404
+    except (ValueError, PseudonymConflict) as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    _audit("relay.registry.update", ip=_req_ip(), user=_req_user(),
+           detail={"pipeline_id": pid,
+                   "pseudo_id": [res["old"]["pseudo_id"], res["new"]["pseudo_id"]],
+                   "patient_ids": sorted({res["old"]["original_id"], res["new"]["original_id"]})})
+    return jsonify({"ok": True, **res})
+
+
+@bp.route("/api/relay/pipelines/<pid>/patients/delete", methods=["POST"])
+@require_admin
+def relay_patient_delete(pid):
+    err = _ready()
+    if err:
+        return err
+    if _pipeline_cfg(pid) is None:
+        return _not_found()
+    body = request.get_json(silent=True) or {}
+    try:
+        row = _mgr().store.delete_patient(pid, body.get("original_id", ""))
+    except LookupError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 404
+    _audit("relay.registry.delete", ip=_req_ip(), user=_req_user(),
+           detail={"pipeline_id": pid, "pseudo_id": row["pseudo_id"],
+                   "patient_ids": [row["original_id"]],
+                   "studies_sent": _mgr().store.studies_for(pid, row["pseudo_id"])})
+    return jsonify({"ok": True, **row})
+
+
 @bp.route("/api/relay/pipelines/<pid>/patients/import", methods=["POST"])
 @require_admin
 def relay_patient_import(pid):
@@ -348,6 +395,65 @@ def relay_quarantine_release(pid, qid):
            detail={"pipeline_id": pid, "item": qid, "force_pixels": force,
                    "outcome": outcome})
     return jsonify({"ok": True, "outcome": outcome})
+
+
+@bp.route("/api/relay/quarantine/<pid>/<qid>/patient", methods=["GET"])
+@require_admin
+def relay_quarantine_patient(pid, qid):
+    """Original patient of a quarantined instance, to register it."""
+    err = _ready()
+    if err:
+        return err
+    rt = _runtime(pid)
+    info = rt.quarantined_patient(qid) if rt else None
+    if info is None:
+        return jsonify({"ok": False, "error": "Not found."}), 404
+    ps = (_pipeline_cfg(pid) or {}).get("pseudonym") or {}
+    _audit_view("relay.quarantine.patient", f"{pid}:{qid}", ip=_req_ip(), user=_req_user(),
+                detail={"pipeline_id": pid, "item": qid,
+                        "patient_ids": [info["patient_id"]] if info["patient_id"] else []})
+    return jsonify({"ok": True, **info, "prefix": ps.get("prefix", ""),
+                    "digits": ps.get("digits", 4)})
+
+
+@bp.route("/api/relay/quarantine/<pid>/<qid>/register", methods=["POST"])
+@require_admin
+def relay_quarantine_register(pid, qid):
+    """Register the quarantined patient, then release all of their instances."""
+    from dicom.deid.store import PseudonymConflict
+    err = _ready()
+    if err:
+        return err
+    rt = _runtime(pid)
+    p = _pipeline_cfg(pid)
+    info = rt.quarantined_patient(qid) if rt else None
+    if info is None or p is None:
+        return jsonify({"ok": False, "error": "Not found."}), 404
+    if not info["patient_id"]:
+        return jsonify({"ok": False, "error": "This object has no Patient ID."}), 400
+    if p.get("mode") != "pseudonymize":
+        return jsonify({"ok": False, "error": "This pipeline does not use a key list."}), 400
+    body = request.get_json(silent=True) or {}
+    ps = p.get("pseudonym") or {}
+    try:
+        pseudo = _mgr().store.register(pid, info["patient_id"], body.get("pseudo_id", ""),
+                                       name=body.get("name") or info["patient_name"],
+                                       prefix=ps.get("prefix", ""),
+                                       digits=int(ps.get("digits", 4)))
+    except (ValueError, PseudonymConflict) as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    counts: dict[str, int] = {}
+    for it in rt.list_quarantine():
+        if it.get("stage") != "patient":
+            continue
+        other = rt.quarantined_patient(it["id"])
+        if other and other["patient_id"] == info["patient_id"]:
+            outcome = rt.release(it["id"])
+            counts[outcome] = counts.get(outcome, 0) + 1
+    _audit("relay.registry.add", ip=_req_ip(), user=_req_user(),
+           detail={"pipeline_id": pid, "pseudo_id": pseudo, "from_quarantine": qid,
+                   "patient_ids": [info["patient_id"]], "released": counts})
+    return jsonify({"ok": True, "pseudo_id": pseudo, "outcomes": counts})
 
 
 @bp.route("/api/relay/quarantine/release-all", methods=["POST"])

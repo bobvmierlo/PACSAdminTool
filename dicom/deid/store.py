@@ -234,6 +234,67 @@ class KeyStore:
                 self._db.execute("ROLLBACK")
                 raise
 
+    def studies_for(self, pipeline_id: str, pseudo_id: str) -> int:
+        """How many studies were processed under this pseudonym."""
+        with self._lock:
+            return self._db.execute(
+                "SELECT COUNT(*) FROM studies WHERE pipeline_id=? AND pseudo_patient_id=?",
+                (pipeline_id, pseudo_id)).fetchone()[0]
+
+    def update_patient(self, pipeline_id: str, original_id: str, *, new_original_id: str,
+                       new_pseudo_id: str, name: str) -> dict:
+        """Correct one key list row. Returns {"old": {...}, "new": {...}}.
+
+        Studies that were already sent keep the identifiers they were sent with;
+        only the key list (and so future studies and lookups) changes.
+        """
+        original_id = _clean(original_id)
+        new_original_id = _clean(new_original_id)
+        new_pseudo_id = _clean(new_pseudo_id)
+        if not new_original_id or not new_pseudo_id:
+            raise ValueError("original Patient ID and study number are required")
+        if len(new_pseudo_id) > 64 or "\\" in new_pseudo_id:
+            raise ValueError("study number must be at most 64 characters without '\\'")
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._db.execute(
+                    "SELECT original_id, original_name, birth_date, pseudo_id FROM patients "
+                    "WHERE pipeline_id=? AND original_id=?", (pipeline_id, original_id)).fetchone()
+                if not row:
+                    raise LookupError("patient not found in the key list")
+                if new_original_id != original_id and self._db.execute(
+                        "SELECT 1 FROM patients WHERE pipeline_id=? AND original_id=?",
+                        (pipeline_id, new_original_id)).fetchone():
+                    raise PseudonymConflict(f"patient {new_original_id} already has a study number")
+                if new_pseudo_id != row["pseudo_id"] and self._db.execute(
+                        "SELECT 1 FROM patients WHERE pipeline_id=? AND pseudo_id=?",
+                        (pipeline_id, new_pseudo_id)).fetchone():
+                    raise PseudonymConflict(f"study number {new_pseudo_id} is already in use")
+                self._db.execute(
+                    "UPDATE patients SET original_id=?, pseudo_id=?, original_name=? "
+                    "WHERE pipeline_id=? AND original_id=?",
+                    (new_original_id, new_pseudo_id, _clean(name), pipeline_id, original_id))
+                self._db.execute("COMMIT")
+            except Exception:
+                self._db.execute("ROLLBACK")
+                raise
+        return {"old": dict(row), "new": {"original_id": new_original_id,
+                                          "pseudo_id": new_pseudo_id,
+                                          "original_name": _clean(name)}}
+
+    def delete_patient(self, pipeline_id: str, original_id: str) -> dict:
+        """Remove one key list row (studies already sent are not touched)."""
+        with self._lock:
+            row = self._db.execute(
+                "SELECT original_id, pseudo_id FROM patients WHERE pipeline_id=? AND original_id=?",
+                (pipeline_id, _clean(original_id))).fetchone()
+            if not row:
+                raise LookupError("patient not found in the key list")
+            self._db.execute("DELETE FROM patients WHERE pipeline_id=? AND original_id=?",
+                             (pipeline_id, row["original_id"]))
+        return dict(row)
+
     def import_csv(self, pipeline_id: str, text: str, *, prefix: str = "",
                    digits: int = 4) -> dict:
         """Import "original_id[;pseudo_id[;name]]" lines (comma, semicolon or tab)."""
@@ -276,8 +337,10 @@ class KeyStore:
         with self._lock:
             total = self._db.execute(f"SELECT COUNT(*) {q}", args).fetchone()[0]
             rows = self._db.execute(
-                f"SELECT original_id, original_name, birth_date, pseudo_id, source, created {q} "
-                "ORDER BY created DESC LIMIT ? OFFSET ?", args + [limit, offset]).fetchall()
+                "SELECT original_id, original_name, birth_date, pseudo_id, source, created, "
+                "(SELECT COUNT(*) FROM studies s WHERE s.pipeline_id=patients.pipeline_id "
+                " AND s.pseudo_patient_id=patients.pseudo_id) AS studies "
+                f"{q} ORDER BY created DESC LIMIT ? OFFSET ?", args + [limit, offset]).fetchall()
         return [dict(r) for r in rows], total
 
     def export_csv(self, pipeline_id: str) -> str:

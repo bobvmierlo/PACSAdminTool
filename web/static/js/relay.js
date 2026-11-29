@@ -278,6 +278,16 @@ async function relaySavePipeline() {
   const body = _relayCollectEdit();
   const errBox = document.getElementById("relay-edit-error");
   errBox.textContent = "";
+  const prev = body.id ? _relay.pipelines.find(x => x.id === body.id) : null;
+  if (prev && body.mode === "pseudonymize" && ((prev.totals || {}).patients || 0) > 0 &&
+      (prev.pseudonym.prefix !== body.pseudonym.prefix || Number(prev.pseudonym.digits) !== body.pseudonym.digits)) {
+    const ok = await _dialog({
+      title: rt("format_change_title", "Study number format changed"),
+      message: rt("format_change_msg", "{n} patient(s) already have a study number in the old format; they keep it. Only new patients get the new format. Continue?", { n: prev.totals.patients }),
+      buttons: [{ text: i18n("common.cancel"), value: false }, { text: i18n("common.save"), value: true, className: "primary" }],
+    });
+    if (!ok) return;
+  }
   if (body.retain.uids || body.dates === "keep" || body.keep_descriptions || body.pixel.unmatched === "forward") {
     // Keep the user aware of choices that weaken de-identification.
     const risky = [];
@@ -346,6 +356,13 @@ async function relaySaveSettings() {
 }
 
 // ── Lookup ─────────────────────────────────────────────────────────
+
+function relayLookupValue(v) {
+  document.getElementById("relay-lookup-q").value = v;
+  document.getElementById("relay-lookup-pipeline").value = document.getElementById("relay-studies-pipeline").value;
+  document.getElementById("relay-lookup-q").scrollIntoView({ behavior: "smooth", block: "center" });
+  relayLookup();
+}
 
 async function relayLookup() {
   const q = document.getElementById("relay-lookup-q").value.trim();
@@ -421,8 +438,9 @@ async function relayLoadQuarantine(quiet = false) {
           <td><b>${_relayEsc(_relayStage(q))}</b><div style="color:#888">${_relayEsc(q.reason)}</div></td>
           <td>${_relayEsc([q.Modality, q.Manufacturer, q.ManufacturerModelName].filter(Boolean).join(" · "))}${_relayEsc(dims)}
             <div style="color:#888">${_relayEsc(q.SeriesDescription || "")}</div></td>
-          <td>${_relayEsc(q.calling_ae || "")}</td>
+          <td class="nowrap">${_relayEsc(q.calling_ae || "")}</td>
           <td class="nowrap">
+            ${q.stage === "patient" && _relay.isAdmin ? `<button class="btn primary" style="font-size:12px; padding:3px 10px" onclick="relayRegisterFromQuarantine(${i})">${_relayEsc(rt("register_release", "Register & release"))}</button>` : ""}
             ${pixelStage ? `<button class="btn primary" style="font-size:12px; padding:3px 10px" onclick="relayOpenDrawForItem(${i})">${_relayEsc(rt("view_draw", "View / add rule"))}</button>` : ""}
             <button class="btn" style="font-size:12px; padding:3px 10px" onclick="relayRelease(${i}, false)">${_relayEsc(rt("release", "Release (re-check)"))}</button>
             ${_relay.isAdmin ? `<button class="btn danger" style="font-size:12px; padding:3px 10px" onclick="relayDeleteQuarantined(${i})">${_relayEsc(rt("delete", "Delete"))}</button>` : ""}
@@ -484,6 +502,31 @@ async function relayReleaseAll() {
   } catch (e) { toast(e.message, "err"); }
 }
 
+async function relayRegisterFromQuarantine(i) {
+  const q = _relayQuarantine[i];
+  if (!q) return;
+  const base = `/api/relay/quarantine/${encodeURIComponent(q.pipeline_id)}/${encodeURIComponent(q.id)}`;
+  try {
+    const info = await _relayFetch(base + "/patient");
+    const value = await _dialog({
+      title: rt("register_title", "Register patient"),
+      message: rt("register_msg", "Patient {id} ({name}) is not in the key list of {p}. Enter a study number, or leave it empty to assign the next one. All quarantined studies of this patient are released afterwards.",
+        { id: info.patient_id, name: info.patient_name || "?", p: q.pipeline_name }),
+      input: { placeholder: rt("register_placeholder", "empty = next number"), defaultValue: "" },
+      buttons: [{ text: i18n("common.cancel"), value: null }, { text: rt("register_release", "Register & release"), value: "__input__", className: "primary" }],
+    });
+    if (value === null || value === undefined) return;
+    const data = await _relayFetch(base + "/register", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pseudo_id: String(value).trim() }),
+    });
+    const o = data.outcomes || {};
+    toast(rt("register_done", "Registered as {p} · released: {q} · still in quarantine: {k}",
+      { p: data.pseudo_id, q: o.queued || 0, k: o.quarantined || 0 }), "ok", 8000);
+    relayLoadQuarantine();
+    relayLoadRegistry();
+  } catch (e) { toast(e.message, "err", 8000); }
+}
+
 async function relayDeleteQuarantined(i) {
   const q = _relayQuarantine[i];
   if (!q) return;
@@ -519,7 +562,9 @@ async function relayLoadStudies() {
       rows.map(s => {
         const done = s.sent >= s.received;
         return `<tr><td class="nowrap">${_relayEsc(_relayTime(s.last_seen))}</td>
-          <td><b>${_relayEsc(s.pseudo_patient_id)}</b></td><td>${_relayEsc(s.pseudo_accession)}</td>
+          <td><a href="#" data-v="${_relayEsc(s.pseudo_patient_id)}" onclick="relayLookupValue(this.dataset.v);return false"
+                 title="${_relayEsc(rt("lookup", "Look up original patient"))}"><b>${_relayEsc(s.pseudo_patient_id)}</b></a></td>
+          <td>${_relayEsc(s.pseudo_accession)}</td>
           <td>${_relayEsc(s.modalities)}</td>
           <td><span class="${done ? "badge-ok" : "badge-pending"}">${_relayEsc(s.sent)} / ${_relayEsc(s.received)}</span></td>
           <td style="font-family:monospace; font-size:11px">${_relayEsc(s.pseudo_study_uid)}</td></tr>`;
@@ -531,23 +576,109 @@ async function relayLoadStudies() {
 
 // ── Key list (registry) ────────────────────────────────────────────
 
-async function relayLoadRegistry() {
+let _relayReg = { offset: 0, rows: [], total: 0, pid: "", search: "", editing: null };
+const _RELAY_REG_PAGE = 100;
+
+async function relayLoadRegistry(offset) {
   const pid = document.getElementById("relay-reg-pipeline").value;
   const box = document.getElementById("relay-registry");
-  if (!pid) { box.innerHTML = `<p style="font-size:13px; color:#888">${_relayEsc(rt("no_pseudo_pipelines", "No pseudonymisation pipelines."))}</p>`; return; }
+  const pager = document.getElementById("relay-reg-pager");
+  if (!pid) {
+    box.innerHTML = `<p style="font-size:13px; color:#888">${_relayEsc(rt("no_pseudo_pipelines", "No pseudonymisation pipelines."))}</p>`;
+    pager.innerHTML = "";
+    return;
+  }
   const search = document.getElementById("relay-reg-search").value.trim();
+  // A new pipeline or filter starts at the first page.
+  if (offset === undefined) offset = (pid === _relayReg.pid && search === _relayReg.search) ? _relayReg.offset : 0;
   try {
-    const data = await _relayFetch(`/api/relay/pipelines/${encodeURIComponent(pid)}/patients?search=${encodeURIComponent(search)}`);
+    const data = await _relayFetch(`/api/relay/pipelines/${encodeURIComponent(pid)}/patients?search=${encodeURIComponent(search)}&offset=${offset}`);
     const rows = data.patients || [];
-    box.innerHTML = `<div style="font-size:12px; color:#888; margin-bottom:4px">${_relayEsc(rt("registry_count", "{n} patient(s)", { n: data.total }))}</div>` +
-      (rows.length ? `<table class="relay-table"><thead><tr><th>${_relayEsc(rt("study_number", "Study number"))}</th>
+    _relayReg = { ..._relayReg, offset, rows, total: data.total, pid, search };
+    box.innerHTML = rows.length ? `<table class="relay-table"><thead><tr><th>${_relayEsc(rt("study_number", "Study number"))}</th>
         <th>${_relayEsc(rt("original_id", "Original patient ID"))}</th><th>${_relayEsc(rt("col_name", "Name"))}</th>
-        <th>${_relayEsc(rt("col_birth", "Birth date"))}</th><th>${_relayEsc(rt("col_since", "Registered"))}</th></tr></thead><tbody>` +
-        rows.map(p => `<tr><td><b>${_relayEsc(p.pseudo_id)}</b></td><td>${_relayEsc(p.original_id)}</td>
-          <td>${_relayEsc(p.original_name)}</td><td>${_relayEsc(p.birth_date)}</td>
-          <td>${_relayEsc(_relayTime(p.created))} (${_relayEsc(p.source)})</td></tr>`).join("") + "</tbody></table>" : "");
+        <th>${_relayEsc(rt("col_birth", "Birth date"))}</th><th>${_relayEsc(rt("col_studies", "Studies"))}</th>
+        <th>${_relayEsc(rt("col_since", "Registered"))}</th><th></th></tr></thead><tbody>` +
+        rows.map((p, i) => `<tr><td><b>${_relayEsc(p.pseudo_id)}</b></td><td>${_relayEsc(p.original_id)}</td>
+          <td>${_relayEsc(p.original_name)}</td><td>${_relayEsc(p.birth_date)}</td><td>${_relayEsc(p.studies)}</td>
+          <td>${_relayEsc(_relayTime(p.created))} (${_relayEsc(p.source)})</td>
+          <td class="nowrap"><button class="btn" style="font-size:12px; padding:3px 10px" onclick="relayRegEdit(${i})">${_relayEsc(rt("edit", "Edit"))}</button></td></tr>`).join("") +
+        "</tbody></table>" : `<p style="font-size:13px; color:#888">${_relayEsc(rt("registry_empty", "No patients in the key list."))}</p>`;
+    const from = data.total ? offset + 1 : 0, to = offset + rows.length;
+    pager.innerHTML = `<span>${_relayEsc(rt("registry_range", "{a}–{b} of {n}", { a: from, b: to, n: data.total }))}</span>` +
+      (offset > 0 ? `<button class="btn" style="font-size:12px; padding:2px 10px" onclick="relayLoadRegistry(${Math.max(0, offset - _RELAY_REG_PAGE)})">‹ ${_relayEsc(rt("prev", "Previous"))}</button>` : "") +
+      (to < data.total ? `<button class="btn" style="font-size:12px; padding:2px 10px" onclick="relayLoadRegistry(${offset + _RELAY_REG_PAGE})">${_relayEsc(rt("next", "Next"))} ›</button>` : "");
   } catch (e) {
     box.innerHTML = `<div style="color:#dc2626">${_relayEsc(e.message)}</div>`;
+    pager.innerHTML = "";
+  }
+}
+
+function relayRegEdit(i) {
+  const p = _relayReg.rows[i];
+  if (!p) return;
+  _relayReg.editing = p;
+  document.getElementById("relay-reg-e-orig").value = p.original_id;
+  document.getElementById("relay-reg-e-pseudo").value = p.pseudo_id;
+  document.getElementById("relay-reg-e-name").value = p.original_name || "";
+  document.getElementById("relay-reg-e-error").textContent = "";
+  document.getElementById("relay-reg-e-warn").textContent = p.studies
+    ? rt("reg_sent_warn", "{n} study/studies were already sent under {p}. Changes only affect lookups and future studies; what was sent keeps the old values.", { n: p.studies, p: p.pseudo_id })
+    : "";
+  document.getElementById("relay-reg-modal").classList.add("open");
+}
+
+function relayRegClose() { document.getElementById("relay-reg-modal").classList.remove("open"); }
+
+async function relayRegSave() {
+  const p = _relayReg.editing;
+  if (!p) return;
+  const body = {
+    original_id: p.original_id,
+    new_original_id: document.getElementById("relay-reg-e-orig").value.trim(),
+    pseudo_id: document.getElementById("relay-reg-e-pseudo").value.trim(),
+    name: document.getElementById("relay-reg-e-name").value.trim(),
+  };
+  if (p.studies && body.pseudo_id !== p.pseudo_id) {
+    const ok = await _dialog({
+      title: rt("reg_change_title", "Change study number"),
+      message: rt("reg_change_msg", "Studies already sent as {old} stay {old} in the PACS. New studies of this patient will get {new}. Continue?", { old: p.pseudo_id, new: body.pseudo_id }),
+      buttons: [{ text: i18n("common.cancel"), value: false }, { text: i18n("common.save"), value: true, className: "primary" }],
+    });
+    if (!ok) return;
+  }
+  try {
+    await _relayFetch(`/api/relay/pipelines/${encodeURIComponent(_relayReg.pid)}/patients/update`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    relayRegClose();
+    toast(rt("reg_saved", "Key list entry saved"), "ok");
+    relayLoadRegistry();
+  } catch (e) {
+    document.getElementById("relay-reg-e-error").textContent = e.message;
+  }
+}
+
+async function relayRegDelete() {
+  const p = _relayReg.editing;
+  if (!p) return;
+  const msg = p.studies
+    ? rt("reg_delete_sent", "{n} study/studies were already sent as {p}. After deleting, this patient can no longer be traced back through {p}, and a new study of this patient gets a new number. Delete anyway?", { n: p.studies, p: p.pseudo_id })
+    : rt("reg_delete_msg", "Delete {p} ({o}) from the key list?", { p: p.pseudo_id, o: p.original_id });
+  const ok = await _dialog({
+    title: rt("reg_delete_title", "Delete from key list"), message: msg,
+    buttons: [{ text: i18n("common.cancel"), value: false }, { text: rt("delete", "Delete"), value: true, className: "danger" }],
+  });
+  if (!ok) return;
+  try {
+    await _relayFetch(`/api/relay/pipelines/${encodeURIComponent(_relayReg.pid)}/patients/delete`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ original_id: p.original_id }),
+    });
+    relayRegClose();
+    toast(rt("reg_deleted", "Removed from the key list"), "ok");
+    relayLoadRegistry();
+  } catch (e) {
+    document.getElementById("relay-reg-e-error").textContent = e.message;
   }
 }
 
@@ -555,15 +686,15 @@ async function relayRegisterPatient() {
   const pid = document.getElementById("relay-reg-pipeline").value;
   const orig = document.getElementById("relay-reg-orig").value.trim();
   const pseudo = document.getElementById("relay-reg-pseudo").value.trim();
-  if (!pid || !orig) return;
+  const name = document.getElementById("relay-reg-name").value.trim();
+  if (!pid || !orig) { toast(rt("reg_need_id", "Enter the original patient ID."), "warn"); return; }
   try {
     const data = await _relayFetch(`/api/relay/pipelines/${encodeURIComponent(pid)}/patients`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ original_id: orig, pseudo_id: pseudo }),
+      body: JSON.stringify({ original_id: orig, pseudo_id: pseudo, name }),
     });
     toast(rt("registered", "Registered as {p}", { p: data.pseudo_id }), "ok");
-    document.getElementById("relay-reg-orig").value = "";
-    document.getElementById("relay-reg-pseudo").value = "";
+    ["relay-reg-orig", "relay-reg-pseudo", "relay-reg-name"].forEach(id => document.getElementById(id).value = "");
     relayLoadRegistry();
   } catch (e) { toast(e.message, "err"); }
 }
@@ -732,18 +863,20 @@ function relayDrawClear() { _relayDraw.regions = []; _relayDrawPaint(); _relayDr
   document.addEventListener("DOMContentLoaded", () => {
     const cv = document.getElementById("relay-draw-canvas");
     if (!cv) return;
-    cv.addEventListener("mousedown", ev => {
+    // Pointer events: mouse, pen and touch (tablets) alike.
+    cv.addEventListener("pointerdown", ev => {
       ev.preventDefault();
+      try { cv.setPointerCapture(ev.pointerId); } catch { /* not supported */ }
       _relayDraw.drag = { start: _relayDrawPoint(ev), cur: null };
     });
-    window.addEventListener("mousemove", ev => {
+    window.addEventListener("pointermove", ev => {
       if (!_relayDraw.drag) return;
       const [x0, y0] = _relayDraw.drag.start;
       const [x1, y1] = _relayDrawPoint(ev);
       _relayDraw.drag.cur = [Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0)];
       _relayDrawPaint();
     });
-    window.addEventListener("mouseup", () => {
+    window.addEventListener("pointerup", () => {
       if (!_relayDraw.drag) return;
       const r = _relayDraw.drag.cur;
       _relayDraw.drag = null;

@@ -864,3 +864,96 @@ class TestCtpImportApi:
         assert len(pl) == 1 and pl[0]["enabled"] is False and pl[0]["name"] == "Study Long"
         assert admin_client.get("/api/relay/lookup?q=LONG-002").json["patients"][0]["original_id"] == "PAT002"
         assert "Our echo" in admin_client.get("/api/relay/pixel-rules").json["site"]
+
+
+# ── Key list corrections ─────────────────────────────────────────────────────
+
+class TestKeyListCorrections:
+    def test_update_and_delete(self, tmp_path):
+        ks = KeyStore(str(tmp_path / "k.sqlite"))
+        ks.register("p1", "PAT0O1", "S-1")          # typo: letter O
+        ks.register("p1", "PAT002", "S-2")
+        ks.record_study("p1", "2.25.9", pseudo_patient_id="S-1", pseudo_accession="",
+                        modality="CT", original={"patient_id": "PAT0O1"}, received=1)
+        assert ks.studies_for("p1", "S-1") == 1
+        res = ks.update_patient("p1", "PAT0O1", new_original_id="PAT001",
+                                new_pseudo_id="S-1", name="Doe")
+        assert res["old"]["original_id"] == "PAT0O1"
+        assert ks.get_pseudonym("p1", "PAT001") == "S-1"
+        assert ks.get_pseudonym("p1", "PAT0O1") is None
+        with pytest.raises(PseudonymConflict):
+            ks.update_patient("p1", "PAT001", new_original_id="PAT001", new_pseudo_id="S-2", name="")
+        with pytest.raises(PseudonymConflict):
+            ks.update_patient("p1", "PAT001", new_original_id="PAT002", new_pseudo_id="S-1", name="")
+        with pytest.raises(ValueError):
+            ks.update_patient("p1", "PAT001", new_original_id="", new_pseudo_id="S-1", name="")
+        with pytest.raises(LookupError):
+            ks.update_patient("p1", "NOPE", new_original_id="X", new_pseudo_id="Y", name="")
+        rows, total = ks.list_patients("p1")
+        assert total == 2 and {r["pseudo_id"]: r["studies"] for r in rows} == {"S-1": 1, "S-2": 0}
+        assert ks.delete_patient("p1", "PAT002")["pseudo_id"] == "S-2"
+        assert ks.get_pseudonym("p1", "PAT002") is None
+        with pytest.raises(LookupError):
+            ks.delete_patient("p1", "PAT002")
+        # A deleted number is free again for a new registration
+        assert ks.register("p1", "PAT003", "S-2") == "S-2"
+
+    def test_paging(self, tmp_path):
+        ks = KeyStore(str(tmp_path / "k.sqlite"))
+        for i in range(250):
+            ks.register("p1", f"PAT{i:03d}", prefix="S-", digits=3)
+        page3, total = ks.list_patients("p1", limit=100, offset=200)
+        assert total == 250 and len(page3) == 50
+
+
+class TestKeyListApi:
+    def test_update_delete_endpoints(self, admin_client, caplog):
+        r = admin_client.post("/api/relay/pipelines", json={
+            "name": "K", "ae_title": "KEYS", "port": _free_port()})
+        pid = r.json["pipeline"]["id"]
+        admin_client.post(f"/api/relay/pipelines/{pid}/patients",
+                          json={"original_id": "PAT9", "pseudo_id": "K-9", "name": "Doe^J"})
+        r = admin_client.get(f"/api/relay/pipelines/{pid}/patients")
+        assert r.json["patients"][0]["original_name"] == "Doe^J"
+        r = admin_client.post(f"/api/relay/pipelines/{pid}/patients/update", json={
+            "original_id": "PAT9", "new_original_id": "PAT09", "pseudo_id": "K-09", "name": "Doe^John"})
+        assert r.status_code == 200, r.json
+        assert admin_client.get("/api/relay/lookup?q=K-09").json["patients"][0]["original_id"] == "PAT09"
+        r = admin_client.post(f"/api/relay/pipelines/{pid}/patients/update", json={
+            "original_id": "missing", "new_original_id": "x", "pseudo_id": "y"})
+        assert r.status_code == 404
+        r = admin_client.post(f"/api/relay/pipelines/{pid}/patients/delete", json={"original_id": "PAT09"})
+        assert r.status_code == 200
+        assert admin_client.get("/api/relay/lookup?q=K-09").json["patients"] == []
+        assert "relay.registry.update" in caplog.text and "relay.registry.delete" in caplog.text
+
+    def test_register_from_quarantine_releases(self, admin_client, tmp_path):
+        import web.context as ctx
+        from dicom.operations import SCPListener
+        from dicom.relay import get_manager
+        pacs_port = _free_port()
+        pacs = SCPListener("FAKEPACS", pacs_port, storage_dir=str(tmp_path / "pacs"))
+        pacs.start()
+        try:
+            ctx.config["remote_aes"] = [{"name": "PACS", "ae_title": "FAKEPACS",
+                                         "host": "127.0.0.1", "port": pacs_port}]
+            port = _free_port()
+            r = admin_client.post("/api/relay/pipelines", json={
+                "name": "Only registered", "ae_title": "ONLYREG", "port": port,
+                "pseudonym": {"prefix": "OR-", "digits": 2, "unknown_patient": "quarantine"}})
+            pid = r.json["pipeline"]["id"]
+            _send([make_ds(sop_uid="1.2.826.0.1.3680043.2.1.1.31"),
+                   make_ds(sop_uid="1.2.826.0.1.3680043.2.1.1.32")], port, tmp_path,
+                  called="ONLYREG")
+            rt = get_manager().pipelines[pid]
+            assert _wait(lambda: len(rt.list_quarantine()) == 2)
+            qid = rt.list_quarantine()[0]["id"]
+            info = admin_client.get(f"/api/relay/quarantine/{pid}/{qid}/patient").json
+            assert info["patient_id"] == "PAT001"
+            r = admin_client.post(f"/api/relay/quarantine/{pid}/{qid}/register", json={"pseudo_id": ""})
+            assert r.status_code == 200, r.json
+            assert r.json["pseudo_id"] == "OR-01" and r.json["outcomes"] == {"queued": 2}
+            assert _wait(lambda: len(_received(tmp_path / "pacs")) == 2)
+            assert rt.list_quarantine() == []
+        finally:
+            pacs.stop()
