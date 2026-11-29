@@ -8,9 +8,13 @@
 pydicom~=3.0
 pynetdicom~=3.0
 
-# Image rendering (SCP file preview)
+# Image rendering (SCP file preview) and pixel blackout (anonymisation relay)
 numpy~=2.5
 pillow>=13.0.0
+
+# Decodes JPEG Lossless / JPEG-LS / JPEG 2000 pixel data, so the anonymisation
+# relay can black out burned-in text in compressed images (Apache-2.0).
+python-gdcm~=3.2
 
 # HL7
 hl7~=0.4

@@ -7,7 +7,7 @@
 const HELP_SECTIONS = [
   // Order matches the tab bar: Dashboard → C-FIND → C-STORE → Receiver →
   // DMWL → Commit → IOCM → Inspector → Validator → SR Viewer → KOS → DICOMize →
-  // Anonymizer → DICOMDIR → DICOMweb → HL7 → Settings → Logs → About
+  // Anonymizer → Relay → DICOMDIR → DICOMweb → HL7 → Settings → Logs → About
   ["help.section_dashboard", "help.body_dashboard",
   []],
 
@@ -81,6 +81,13 @@ const HELP_SECTIONS = [
   ]],
 
   ["help.section_anonymizer", "help.body_anonymizer", []],
+
+  ["help.section_relay", "help.body_relay",
+  [
+    {label: "DICOM PS3.15 Annex E – Attribute Confidentiality Profiles (NEMA)", url: "https://dicom.nema.org/medical/dicom/current/output/html/part15.html#chapter_E"},
+    {label: "RSNA CTP – DicomPixelAnonymizer", url: "https://mircwiki.rsna.org/index.php?title=The_CTP_DICOM_Pixel_Anonymizer"},
+    {label: "Karnak – DICOM de-identification gateway", url: "https://github.com/OsiriX-Foundation/karnak"},
+  ]],
 
   ["help.section_dicomdir", "help.body_dicomdir",
   [

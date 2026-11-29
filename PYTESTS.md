@@ -33,6 +33,7 @@ pytest tests/test_validation.py
 pytest tests/test_video_dicom.py
 pytest tests/test_video_viewing.py
 pytest tests/test_web_api.py
+pytest tests/test_relay.py
 ```
 
 **Run a specific test class or method:**
@@ -85,6 +86,22 @@ Full integration tests for the Flask web server using an isolated temporary data
 | `TestLocale` | 3 | `/api/locale/languages` returns a list that includes `en`. `/api/locale/current` returns the active language. `/api/translations` returns a dict of translation strings. |
 | `TestUserManagement` | 6 | List users, create and delete a user, reject duplicate usernames (409), prevent self-deletion (400), block non-admin users from listing users (403), and allow changing own password. |
 | `TestSCPFiles` | 1 | `GET /api/scp/files` returns 200 with an empty `files` list when the SCP receive directory is empty. |
+
+### `test_relay.py` - Anonymisation Relay
+
+Tests for the de-identification relay (`dicom/deid/*`, `dicom/relay.py`, `web/routes/relay_routes.py`).
+
+| Class | What it covers |
+|-------|----------------|
+| `TestConditions` | CTP-compatible condition parser: operators and precedence, tag/sequence paths, nested search, syntax errors (no `eval`). |
+| `TestPixels` | Built-in CTP signature library parses; signatures match and black out the right regions (RGB, MONOCHROME1, multi-frame, JPEG, RLE 16-bit); video is refused; burned-in risk detection; script error line numbers. |
+| `TestProfile` | PS3.15 Basic Profile actions, consistent HMAC UID replacement incl. references, safe private tags, retain options, date shifting, keep/remove overrides, SR clean structured content. |
+| `TestKeyStore` | Study number assignment, manual registration and conflicts, pre-registered-only mode, exact-match lookup both directions, CSV import/export. |
+| `TestRelayEndToEnd` | Real DICOM associations on localhost: a fake PACS sends to the relay and receives the de-identified study back; anonymise mode keeps no link; unknown ultrasound is quarantined, then released with a new rule; filters; unknown sender; destination down and retried; validation. |
+| `TestRelayApi` | Pipeline CRUD, registry import/export, lookup audit, rule editing, admin/user permissions. |
+| `TestKeyListCorrections` / `TestKeyListApi` | Correcting and deleting key list entries (conflicts, not found, studies count), paging beyond 100 patients, and registering a quarantined patient followed by automatic release to the PACS. |
+| `TestCtpImport` | RSNA CTP import: config.xml stages, XML and properties anonymizer scripts, lookup table, filter comments, pixel scripts (built-in entries skipped, negative regions), ZIP unpacking with path-traversal guard, missing-file reporting. |
+| `TestCtpImportApi` | Preview saves nothing, apply is all-or-nothing on validation errors, creates presets, registry entries and rules. |
 
 ### `test_video_dicom.py` - DICOM Video Support
 

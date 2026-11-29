@@ -228,6 +228,20 @@
       justify-content: center;
     }
     .modal-backdrop.open { display: flex; }
+    .relay-h4 { font-size: 13px; font-weight: 600; margin: 14px 0 6px; color: #374151; }
+    .relay-h4:first-of-type { margin-top: 4px; }
+    .relay-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .relay-table th { text-align: left; font-weight: 600; color: #555; padding: 5px 8px; border-bottom: 1px solid #e0e0e0; white-space: nowrap; }
+    .relay-table td { padding: 5px 8px; border-bottom: 1px solid #f0f0f0; vertical-align: top;
+                      max-width: none; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+    .relay-table td.nowrap { white-space: nowrap; overflow-wrap: normal; }
+    #tab-relay select.relay-pipeline-select, #tab-relay input[type=checkbox],
+    #relay-edit-modal input[type=checkbox] { width: auto; }
+    #tab-relay .relay-inline input { width: auto; }
+    .relay-table tr:hover td { cursor: default; }
+    .relay-dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:5px; vertical-align:middle; }
+    [data-theme="dark"] .relay-h4 { color: #cbd5e1; }
+    [data-theme="dark"] #relay-builtin-text { background: #111827; color: #cbd5e1; }
     .modal {
       background: #fff;
       border-radius: 4px;
@@ -847,6 +861,7 @@
   <button class="tab-btn" onclick="showTab('kos_creator')" data-i18n="tabs.kos_creator" data-advanced="true">KOS Creator</button>
   <button class="tab-btn" onclick="showTab('dicomize')" data-i18n="tabs.dicomize">DICOMize</button>
   <button class="tab-btn" onclick="showTab('anonymizer')" data-i18n="tabs.anonymizer">Anonymizer</button>
+  <button class="tab-btn" onclick="showTab('relay')" data-i18n="tabs.relay">Anonymisation Relay</button>
   <button class="tab-btn" onclick="showTab('uid_remap')" data-i18n="tabs.uid_remap" data-advanced="true">UID Remapper</button>
   <button class="tab-btn" onclick="showTab('dicomdir')" data-i18n="tabs.dicomdir">DICOMDIR</button>
   <button class="tab-btn" onclick="showTab('dicomweb')" data-i18n="tabs.dicomweb" data-advanced="true">DICOMweb</button>
@@ -2024,6 +2039,322 @@
           <button class="btn success" onclick="doAnonymizeAndSend()">Anonymise &amp; Send</button>
         </div>
         <span id="anon-status" style="font-size:13px; color:#888; width:100%"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Anonymisation Relay ──────────────────────────────────────── -->
+  <div id="tab-relay" class="tab-panel">
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px">
+        <h3 style="margin:0" data-i18n="relay.pipelines">Relay pipelines</h3>
+        <div style="display:flex; gap:6px; flex-wrap:wrap">
+          <button class="btn relay-admin" onclick="relayCtpOpen()" data-i18n="relay.ctp_import">Import CTP…</button>
+          <button class="btn primary relay-admin" onclick="relayEdit(null)" data-i18n="relay.new_pipeline">+ New pipeline</button>
+        </div>
+      </div>
+      <p style="font-size:12px; color:#888; margin:0 0 10px" data-i18n="relay.intro">
+        Send a study from the PACS to a pipeline's AE title and port. The relay blacks out burned-in patient data, de-identifies the header (DICOM PS3.15 Basic Profile) with a study number or a one-way pseudonym, and sends the result back to the PACS automatically. Images that cannot be cleaned safely wait in quarantine.
+      </p>
+      <div id="relay-pipelines" style="overflow-x:auto"></div>
+    </div>
+
+    <div class="card">
+      <h3 data-i18n="relay.lookup">Look up original patient</h3>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:flex-end">
+        <div class="field" style="flex:1; min-width:220px">
+          <label data-i18n="relay.lookup_query">Study number, accession number, study UID or original patient ID</label>
+          <input id="relay-lookup-q" onkeydown="if(event.key==='Enter')relayLookup()">
+        </div>
+        <div class="field">
+          <label data-i18n="relay.pipeline">Pipeline</label>
+          <select id="relay-lookup-pipeline" class="relay-pipeline-select" data-all="1"></select>
+        </div>
+        <button class="btn primary" onclick="relayLookup()" data-i18n="relay.search">Search</button>
+      </div>
+      <p style="font-size:11px; color:#b45309; margin:6px 0 0" data-i18n="relay.lookup_note">Every lookup is recorded in the audit log.</p>
+      <div id="relay-lookup-result" style="margin-top:10px; overflow-x:auto"></div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px">
+        <h3 style="margin:0"><span data-i18n="relay.quarantine">Quarantine</span> <span id="relay-q-count" class="badge-pending"></span></h3>
+        <div style="display:flex; gap:6px; flex-wrap:wrap">
+          <select id="relay-q-pipeline" class="relay-pipeline-select" data-all="1" onchange="relayLoadQuarantine()"></select>
+          <button class="btn" onclick="relayReleaseAll()" data-i18n="relay.retry_all">Retry all with current rules</button>
+        </div>
+      </div>
+      <p style="font-size:12px; color:#888; margin:0 0 8px" data-i18n="relay.quarantine_note">Instances that were kept back. Add a blackout rule (draw it on the image), register the patient or fix the destination, then release them.</p>
+      <div id="relay-quarantine" style="overflow-x:auto; max-height:420px; overflow-y:auto"></div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px">
+        <h3 style="margin:0" data-i18n="relay.recent">Recent studies</h3>
+        <select id="relay-studies-pipeline" class="relay-pipeline-select" onchange="relayLoadStudies()"></select>
+      </div>
+      <div id="relay-studies" style="overflow-x:auto; max-height:360px; overflow-y:auto"></div>
+    </div>
+
+    <div class="card relay-admin">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px">
+        <h3 style="margin:0" data-i18n="relay.registry">Study number registry (key list)</h3>
+        <select id="relay-reg-pipeline" class="relay-pipeline-select" data-mode="pseudonymize" onchange="relayLoadRegistry()"></select>
+      </div>
+      <p style="font-size:12px; color:#888; margin:0 0 8px" data-i18n="relay.registry_note">Pre-register included patients (CSV: original_id;study_number — leave the study number empty to assign the next one) or add them one by one.</p>
+      <div class="relay-inline" style="display:flex; gap:6px; flex-wrap:wrap; align-items:flex-end; margin-bottom:8px">
+        <div class="field"><label data-i18n="relay.original_id">Original patient ID</label><input id="relay-reg-orig" style="width:160px"></div>
+        <div class="field"><label data-i18n="relay.study_number_opt">Study number (empty = next)</label><input id="relay-reg-pseudo" style="width:160px"></div>
+        <div class="field"><label data-i18n="relay.name_opt">Name (optional)</label><input id="relay-reg-name" style="width:180px"></div>
+        <button class="btn primary" onclick="relayRegisterPatient()" data-i18n="relay.add">Add</button>
+        <input type="file" id="relay-reg-file" accept=".csv,.txt,text/csv" style="display:none" onchange="relayImportRegistry(this)">
+        <button class="btn" onclick="document.getElementById('relay-reg-file').click()" data-i18n="relay.import_csv">Import CSV…</button>
+        <button class="btn" onclick="relayExportRegistry()" data-i18n="relay.export_csv">Export CSV</button>
+        <div class="field" style="margin-left:auto"><label data-i18n="relay.filter">Filter</label><input id="relay-reg-search" style="width:160px" oninput="clearTimeout(window._relayRegT);window._relayRegT=setTimeout(relayLoadRegistry,300)"></div>
+      </div>
+      <div id="relay-registry" style="overflow-x:auto; max-height:420px; overflow-y:auto"></div>
+      <div id="relay-reg-pager" style="display:flex; gap:6px; align-items:center; margin-top:6px; font-size:12px; color:#888"></div>
+    </div>
+
+    <div class="card">
+      <h3 data-i18n="relay.rules">Pixel blackout rules</h3>
+      <p style="font-size:12px; color:#888; margin:0 0 8px" data-i18n-html="relay.rules_note">Site rules are checked before the built-in library (RSNA CTP burned-in annotation library). Format: a name line, <code>{ condition }</code>, then one or more <code>(left,top,width,height)</code> regions in pixels. CTP DicomPixelAnonymizer scripts can be pasted as they are.</p>
+      <textarea id="relay-rules-text" spellcheck="false" style="width:100%; min-height:180px; font-family:monospace; font-size:12px; box-sizing:border-box"></textarea>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:8px">
+        <button class="btn primary relay-admin" onclick="relaySaveRules()" data-i18n="relay.save_rules">Save rules</button>
+        <input type="file" id="relay-test-file" style="display:none" onchange="relayTestFile(this)">
+        <button class="btn" onclick="document.getElementById('relay-test-file').click()" data-i18n="relay.test_file">Test a DICOM file…</button>
+        <span id="relay-rules-status" style="font-size:12px; color:#888"></span>
+      </div>
+      <details style="margin-top:10px">
+        <summary style="cursor:pointer; font-size:12px; color:#555"><span data-i18n="relay.builtin">Built-in library</span> (<span id="relay-builtin-count">0</span>)</summary>
+        <pre id="relay-builtin-text" style="max-height:300px; overflow:auto; font-size:11px; background:#f8f8f8; padding:8px; border-radius:3px"></pre>
+      </details>
+    </div>
+
+    <div class="card relay-admin">
+      <h3 data-i18n="relay.settings">Relay settings</h3>
+      <div style="display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap">
+        <div class="field"><label data-i18n="relay.retention">Delete quarantined instances after (days)</label>
+          <input id="relay-retention" type="number" min="1" max="365" style="width:120px"></div>
+        <button class="btn" onclick="relaySaveSettings()" data-i18n="common.save">Save</button>
+      </div>
+    </div>
+
+    <div class="card"><h3 data-i18n="common.log">Log</h3><div class="log-box" id="log-relay"></div></div>
+  </div>
+
+  <!-- ── Relay pipeline editor ─────────────────────────────────────── -->
+  <div class="modal-backdrop" id="relay-edit-modal" onclick="if(event.target===this)relayCloseEdit()">
+    <div class="modal" style="width:980px">
+      <div class="modal-header">
+        <span id="relay-edit-title" data-i18n="relay.edit_title">Relay pipeline</span>
+        <button class="modal-close" onclick="relayCloseEdit()" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body" style="overflow-y:auto">
+        <input type="hidden" id="re-id">
+        <h4 class="relay-h4" data-i18n="relay.sec_listener">Receive</h4>
+        <div class="field-grid">
+          <div class="field"><label data-i18n="relay.name">Name (project / use)</label><input id="re-name" maxlength="64"></div>
+          <div class="field"><label data-i18n="relay.ae_title">AE title (send to)</label><input id="re-ae" maxlength="16"></div>
+          <div class="field"><label data-i18n="relay.port">Port</label><input id="re-port" type="number" min="1" max="65535"></div>
+          <div class="field"><label>&nbsp;</label><label style="display:flex; gap:6px; align-items:center"><input type="checkbox" id="re-enabled"> <span data-i18n="relay.enabled">Enabled (listening)</span></label></div>
+          <div class="field"><label data-i18n="relay.allowed_aes">Accept only these calling AE titles (comma-separated, empty = all)</label><input id="re-allowed-aes"></div>
+          <div class="field"><label data-i18n="relay.allowed_hosts">Accept only these hosts / networks (comma-separated, empty = all)</label><input id="re-allowed-hosts"></div>
+        </div>
+
+        <h4 class="relay-h4" data-i18n="relay.sec_destination">Send result to</h4>
+        <div class="field-grid">
+          <div class="field"><label data-i18n="relay.destination">Destination</label>
+            <select id="re-dest-mode" onchange="relayEditSync()">
+              <option value="sender" data-i18n="relay.dest_sender">Back to the sending AE (matched by AE title in Remote AEs)</option>
+              <option value="preset" data-i18n="relay.dest_preset">A fixed Remote AE preset</option>
+            </select></div>
+          <div class="field" id="re-dest-preset-wrap"><label data-i18n="relay.dest_preset_label">Remote AE preset</label><select id="re-dest-preset"></select></div>
+          <div class="field"><label data-i18n="relay.calling_ae">Calling AE title when sending (empty = pipeline AE title)</label><input id="re-calling" maxlength="16"></div>
+        </div>
+
+        <h4 class="relay-h4" data-i18n="relay.sec_identity">Patient identity</h4>
+        <div class="field-grid">
+          <div class="field"><label data-i18n="relay.mode">Mode</label>
+            <select id="re-mode" onchange="relayEditSync()">
+              <option value="pseudonymize" data-i18n="relay.mode_pseudo">Pseudonymise — study number, reversible via the key list</option>
+              <option value="anonymize" data-i18n="relay.mode_anon">Anonymise — one-way code, no key list</option>
+            </select></div>
+          <div class="field"><label data-i18n="relay.prefix">Study number / code prefix</label><input id="re-prefix" maxlength="32" placeholder="STUDY-"></div>
+          <div class="field re-pseudo-only"><label data-i18n="relay.digits">Digits</label><input id="re-digits" type="number" min="1" max="12"></div>
+          <div class="field re-pseudo-only"><label data-i18n="relay.unknown_patient">Patients not in the key list</label>
+            <select id="re-unknown">
+              <option value="assign" data-i18n="relay.unknown_assign">Assign the next study number</option>
+              <option value="quarantine" data-i18n="relay.unknown_quarantine">Only pre-registered patients (others to quarantine)</option>
+            </select></div>
+          <div class="field re-anon-only"><label data-i18n="relay.anon_scope">Same code for</label>
+            <select id="re-anon-scope">
+              <option value="patient" data-i18n="relay.scope_patient">All studies of a patient</option>
+              <option value="study" data-i18n="relay.scope_study">Each study separately</option>
+            </select></div>
+          <div class="field"><label data-i18n="relay.accession">Accession number</label>
+            <select id="re-accession">
+              <option value="hash" data-i18n="relay.acc_hash">Replace with a code</option>
+              <option value="empty" data-i18n="relay.acc_empty">Empty</option>
+            </select></div>
+          <div class="field re-pseudo-only"><label data-i18n="relay.lookup_perm">Who may look up the original patient</label>
+            <select id="re-lookup">
+              <option value="users" data-i18n="relay.perm_users">All logged-in users</option>
+              <option value="admins" data-i18n="relay.perm_admins">Administrators only</option>
+            </select></div>
+        </div>
+
+        <h4 class="relay-h4" data-i18n="relay.sec_header">Header (DICOM PS3.15 Basic Profile + options)</h4>
+        <div class="field-grid">
+          <div class="field"><label data-i18n="relay.dates">Dates</label>
+            <select id="re-dates" onchange="relayEditSync()">
+              <option value="remove" data-i18n="relay.dates_remove">Remove (Basic Profile)</option>
+              <option value="shift" data-i18n="relay.dates_shift">Shift per patient (intervals kept)</option>
+              <option value="keep" data-i18n="relay.dates_keep">Keep the real dates</option>
+            </select></div>
+          <div class="field" id="re-shift-wrap"><label data-i18n="relay.shift_days">Maximum shift (days back)</label><input id="re-shift" type="number" min="1" max="3650"></div>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:6px; margin-top:8px; font-size:13px">
+          <label><input type="checkbox" id="re-r-safe"> <span data-i18n="relay.r_safe">Keep safe private tags (PS3.15 list, e.g. dose/acquisition values)</span></label>
+          <label><input type="checkbox" id="re-r-pat"> <span data-i18n="relay.r_pat">Keep patient characteristics (sex, age, size, weight)</span></label>
+          <label><input type="checkbox" id="re-r-dev"> <span data-i18n="relay.r_dev">Keep device identity (station, serial number)</span></label>
+          <label><input type="checkbox" id="re-r-inst"> <span data-i18n="relay.r_inst">Keep institution identity</span></label>
+          <label><input type="checkbox" id="re-desc"> <span data-i18n="relay.r_desc">Keep study/series descriptions and protocol name</span></label>
+          <label><input type="checkbox" id="re-r-uids"> <span data-i18n="relay.r_uids">Keep original UIDs (not recommended)</span></label>
+        </div>
+        <div class="field-grid" style="margin-top:8px">
+          <div class="field"><label data-i18n="relay.keep_tags">Also keep (tags or keywords, comma-separated)</label><input id="re-keep-tags" placeholder="BodyPartExamined, (0018,0015)"></div>
+          <div class="field"><label data-i18n="relay.remove_tags">Always remove (tags or keywords)</label><input id="re-remove-tags"></div>
+        </div>
+
+        <h4 class="relay-h4" data-i18n="relay.sec_filter">What to forward</h4>
+        <div class="field-grid">
+          <div class="field"><label data-i18n="relay.modalities">Modalities (comma-separated, empty = all)</label><input id="re-modalities" placeholder="CT, MR"></div>
+          <div class="field"><label data-i18n="relay.sr">Structured reports (SR, incl. dose reports)</label>
+            <select id="re-sr">
+              <option value="drop" data-i18n="relay.sr_drop">Do not forward</option>
+              <option value="clean" data-i18n="relay.sr_clean">Forward with text and names removed (keeps measurements, e.g. dose)</option>
+              <option value="basic" data-i18n="relay.sr_basic">Forward with the content removed (Basic Profile)</option>
+            </select></div>
+        </div>
+        <div class="field" style="margin-top:8px"><label data-i18n="relay.condition">Extra filter condition (CTP syntax, optional) — only matching instances are forwarded</label>
+          <input id="re-condition" style="font-family:monospace" placeholder='!SeriesDescription.containsIgnoreCase("scout")'></div>
+        <p style="font-size:11px; color:#888; margin:4px 0 0" data-i18n="relay.always_dropped">Encapsulated PDF/CDA documents and vendor raw data are never forwarded: their content cannot be de-identified.</p>
+
+        <h4 class="relay-h4" data-i18n="relay.sec_pixel">Burned-in patient data</h4>
+        <div style="display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:6px; font-size:13px">
+          <label><input type="checkbox" id="re-px-enabled"> <span data-i18n="relay.px_enabled">Black out known regions (site rules + built-in library)</span></label>
+          <label><input type="checkbox" id="re-px-builtin"> <span data-i18n="relay.px_builtin">Use the built-in library (RSNA CTP)</span></label>
+        </div>
+        <div class="field" style="margin-top:8px; max-width:520px"><label data-i18n="relay.px_unmatched">Likely burned-in text (US, screen captures, dose screens) but no rule matches</label>
+          <select id="re-px-unmatched">
+            <option value="quarantine" data-i18n="relay.px_quarantine">Keep in quarantine until a rule is added (safe)</option>
+            <option value="forward" data-i18n="relay.px_forward">Forward anyway and log a warning</option>
+          </select></div>
+
+        <details style="margin-top:10px">
+          <summary style="cursor:pointer; font-size:13px; font-weight:600" data-i18n="relay.sec_trial">Clinical trial attributes (optional)</summary>
+          <div class="field-grid" style="margin-top:8px">
+            <div class="field"><label data-i18n="relay.t_protocol_id">Protocol ID (enables these attributes)</label><input id="re-t-pid" maxlength="64"></div>
+            <div class="field"><label data-i18n="relay.t_protocol_name">Protocol name</label><input id="re-t-pname" maxlength="64"></div>
+            <div class="field"><label data-i18n="relay.t_sponsor">Sponsor</label><input id="re-t-sponsor" maxlength="64"></div>
+            <div class="field"><label data-i18n="relay.t_site_id">Site ID</label><input id="re-t-sid" maxlength="64"></div>
+            <div class="field"><label data-i18n="relay.t_site_name">Site name</label><input id="re-t-sname" maxlength="64"></div>
+          </div>
+        </details>
+        <div id="relay-edit-error" style="color:#dc2626; font-size:13px"></div>
+      </div>
+      <div style="padding:12px 18px; border-top:1px solid #e0e0e0; display:flex; gap:8px; justify-content:flex-end">
+        <button class="btn danger" id="relay-edit-delete" onclick="relayDeletePipeline()" style="margin-right:auto" data-i18n="relay.delete">Delete</button>
+        <button class="btn" onclick="relayCloseEdit()" data-i18n="common.cancel">Cancel</button>
+        <button class="btn primary" onclick="relaySavePipeline()" data-i18n="common.save">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Relay: import from RSNA CTP ───────────────────────────────── -->
+  <div class="modal-backdrop" id="relay-ctp-modal" onclick="if(event.target===this)relayCtpClose()">
+    <div class="modal" style="width:min(98vw,1100px); max-height:92vh">
+      <div class="modal-header">
+        <span data-i18n="relay.ctp_title">Import RSNA CTP configuration</span>
+        <button class="modal-close" onclick="relayCtpClose()" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body" style="overflow-y:auto">
+        <p style="font-size:13px; margin:0" data-i18n="relay.ctp_intro">Select CTP's config.xml together with the scripts it uses (anonymizer, lookup table, filter, pixel anonymizer) — or a ZIP of the CTP folder. Each CTP pipeline with a DICOM import becomes a relay pipeline. Nothing is saved until you click Import.</p>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
+          <input type="file" id="relay-ctp-files" multiple accept=".xml,.zip,.script,.properties,.txt" style="width:auto">
+          <button class="btn primary" onclick="relayCtpPreview()" data-i18n="relay.ctp_analyse">Analyse</button>
+          <span id="relay-ctp-status" style="font-size:12px; color:#888"></span>
+        </div>
+        <div id="relay-ctp-result"></div>
+      </div>
+      <div style="padding:12px 18px; border-top:1px solid #e0e0e0; display:flex; gap:8px; justify-content:flex-end; align-items:center">
+        <label id="relay-ctp-rules-wrap" style="margin-right:auto; font-size:13px; display:none"><input type="checkbox" id="relay-ctp-rules" checked style="width:auto"> <span id="relay-ctp-rules-label"></span></label>
+        <button class="btn" onclick="relayCtpClose()" data-i18n="common.cancel">Cancel</button>
+        <button class="btn primary" id="relay-ctp-apply" onclick="relayCtpApply()" disabled data-i18n="relay.ctp_apply">Import selected</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Relay: edit a key list row ────────────────────────────────── -->
+  <div class="modal-backdrop" id="relay-reg-modal" onclick="if(event.target===this)relayRegClose()">
+    <div class="modal" style="width:520px">
+      <div class="modal-header">
+        <span data-i18n="relay.reg_edit_title">Edit key list entry</span>
+        <button class="modal-close" onclick="relayRegClose()" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body" style="overflow-y:auto">
+        <div class="field"><label data-i18n="relay.original_id">Original patient ID</label><input id="relay-reg-e-orig"></div>
+        <div class="field"><label data-i18n="relay.study_number">Study number</label><input id="relay-reg-e-pseudo" maxlength="64"></div>
+        <div class="field"><label data-i18n="relay.col_name">Name</label><input id="relay-reg-e-name" maxlength="64"></div>
+        <div id="relay-reg-e-warn" style="font-size:12px; color:#b45309"></div>
+        <div id="relay-reg-e-error" style="font-size:12px; color:#dc2626"></div>
+      </div>
+      <div style="padding:12px 18px; border-top:1px solid #e0e0e0; display:flex; gap:8px; justify-content:flex-end">
+        <button class="btn danger" onclick="relayRegDelete()" style="margin-right:auto" data-i18n="relay.delete">Delete</button>
+        <button class="btn" onclick="relayRegClose()" data-i18n="common.cancel">Cancel</button>
+        <button class="btn primary" onclick="relayRegSave()" data-i18n="common.save">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Relay blackout rule drawing tool ──────────────────────────── -->
+  <div class="modal-backdrop" id="relay-draw-modal" onclick="if(event.target===this)relayCloseDraw()">
+    <div class="modal" style="width:min(98vw,1300px); max-height:94vh">
+      <div class="modal-header">
+        <span data-i18n="relay.draw_title">Blackout rule</span>
+        <button class="modal-close" onclick="relayCloseDraw()" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body" style="overflow:auto; flex-direction:row; flex-wrap:wrap; align-items:flex-start">
+        <div style="flex:2 1 520px; min-width:300px">
+          <div id="relay-draw-info" style="font-size:12px; color:#555; margin-bottom:6px"></div>
+          <div id="relay-draw-stage" style="position:relative; display:block; width:100%; line-height:0">
+            <img id="relay-draw-img" alt="" style="max-width:100%; max-height:70vh; display:block; user-select:none; background:#000" draggable="false">
+            <canvas id="relay-draw-canvas" style="position:absolute; left:0; top:0; cursor:crosshair; touch-action:none"></canvas>
+          </div>
+          <p style="font-size:11px; color:#888; margin-top:4px; line-height:1.4" data-i18n="relay.draw_hint">Drag on the image to mark areas with patient data. Red = rule that already matches, yellow = your new regions.</p>
+        </div>
+        <div style="flex:1 1 300px; display:flex; flex-direction:column; gap:8px">
+          <div class="field"><label data-i18n="relay.rule_name">Rule name</label><input id="relay-draw-name"></div>
+          <div class="field"><label data-i18n="relay.rule_condition">Applies to images where (CTP condition)</label>
+            <textarea id="relay-draw-condition" spellcheck="false" style="min-height:120px; font-family:monospace; font-size:12px"></textarea></div>
+          <div class="field"><label data-i18n="relay.regions">Regions (left, top, width, height)</label>
+            <div id="relay-draw-regions" style="font-family:monospace; font-size:12px"></div></div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap">
+            <button class="btn" onclick="relayDrawUndo()" data-i18n="relay.undo">Undo</button>
+            <button class="btn" onclick="relayDrawClear()" data-i18n="common.clear">Clear</button>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px">
+            <button class="btn primary relay-admin" onclick="relayDrawSave(false)" data-i18n="relay.save_rule">Save rule</button>
+            <button class="btn success relay-admin" id="relay-draw-save-release" onclick="relayDrawSave(true)" data-i18n="relay.save_rule_release">Save rule &amp; release</button>
+          </div>
+          <div id="relay-draw-q-actions" style="display:flex; gap:6px; flex-wrap:wrap; border-top:1px solid #e5e7eb; padding-top:8px">
+            <button class="btn" onclick="relayReleaseCurrent(false)" data-i18n="relay.release">Release (re-check)</button>
+            <button class="btn danger relay-admin" onclick="relayReleaseCurrent(true)" data-i18n="relay.force">Send without blackout…</button>
+          </div>
+          <div id="relay-draw-status" style="font-size:12px; color:#888"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -3899,6 +4230,7 @@
 <script src="/static/js/inspector.js"></script>
 <script src="/static/js/uid-remap.js"></script>
 <script src="/static/js/anonymizer.js"></script>
+<script src="/static/js/relay.js"></script>
 <script src="/static/js/dicomdir.js"></script>
 <script src="/static/js/scp-stats.js"></script>
 <script src="/static/js/init.js"></script>

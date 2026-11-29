@@ -75,6 +75,7 @@ socket.on("log", data => {
     hl7_send: "log-hl7-send",
     hl7_recv: "log-hl7-recv",
     scp:      "log-scp",
+    relay:    "log-relay",
   }[data.room];
   if (boxId) appendLog(boxId, data.ts, data.message, data.level);
 });

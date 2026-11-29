@@ -28,6 +28,7 @@ Can also be run locally with Python and pip, or deployed as a Docker container.
 | **KOS Creator** | Build a DICOM Key Object Selection document (XDS-I manifest) from existing DICOM files |
 | **DICOMize** | Convert non-DICOM files to DICOM: PDF → Encapsulated PDF, images (JPEG/PNG/BMP/TIFF/WebP) → Secondary Capture, video (MP4/MOV) → Encapsulated Video; download or send directly to a PACS via C-STORE |
 | **Anonymizer** | Strip PHI from one or more DICOM files using a Basic or Full profile; optionally remove private tags and generate fresh Study/Series/Instance UIDs (batch-consistent); warns when burned-in pixel PHI is likely; download result as a ZIP |
+| **Anonymisation Relay** | Unattended de-identification gateway: each pipeline (project) has its own AE title and port — send a study from the PACS and it comes back de-identified (study number or one-way code), with burned-in text blacked out (RSNA CTP signature library + your own rules), headers cleaned per DICOM PS3.15 Basic Profile, and the original patient retrievable from the key list (audited) |
 | **UID Remapper** | Generate fresh Study / Series / Instance UIDs for a batch of DICOM files while preserving internal referential integrity; preview the old→new UID mapping before downloading as ZIP |
 | **DICOMDIR** | Read a DICOMDIR file and browse the Patient → Study → Series → Instance hierarchy; or generate a standards-compliant DICOMDIR from uploaded files/folder and download as ZIP |
 | **DICOMweb** | QIDO-RS study/series/instance queries, STOW-RS multi-file upload, WADO-RS retrieve (packaged as ZIP); preset-based server configuration with Basic Auth and Bearer Token support |
@@ -475,6 +476,32 @@ All files from the same original study receive the same new `StudyInstanceUID`, 
 - Replacement patient name and ID can be specified
 - Output downloaded as a ZIP archive
 
+### Anonymisation Relay
+
+An always-on de-identification gateway, modelled on RSNA CTP and Karnak. Anyone who can send a study from the PACS can use it — no files to download or upload.
+
+**How it works.** An administrator creates a *pipeline* per project or use case. Each pipeline listens on its own AE title and port (it starts with the server and keeps running). A user sends a study from the PACS to that AE; the relay then, per instance:
+
+1. **Receives** and spools it to disk — the sender gets an immediate success and nothing is lost if the server restarts.
+2. **Filters**: selected modalities only, an optional condition (CTP syntax), structured reports dropped / cleaned / emptied. Encapsulated PDF/CDA and vendor raw data are never forwarded.
+3. **Blacks out burned-in text**: the first matching *blackout rule* (your site rules first, then the RSNA CTP burned-in annotation library with ~50 known CT dose screens and ultrasound layouts) is applied to every frame. Compressed images are decoded and stored uncompressed. Images that probably hold burned-in text but match no rule — ultrasound, secondary captures, dose/protocol screens, `BurnedInAnnotation=YES` — go to **quarantine** instead of being sent.
+4. **De-identifies the header** with the actions of DICOM PS3.15 Table E.1-1 (generated from the standard, see `tools/generate_ps315_table.py`), also inside sequences, plus options: retain safe private tags (Table E.3.10-1), patient characteristics, device or institution identity, descriptions, extra keep/remove tags; dates removed, kept or shifted per patient. UIDs are replaced with HMAC-derived `2.25.` UIDs — the same study always gets the same new UIDs, so resending does not create duplicates and references between objects stay intact. Overlays and curves are removed; `PatientIdentityRemoved` and the De-identification Method (Code) Sequence record what was done. Optional clinical trial attributes.
+5. **Sends the result** back to the PACS it came from (matched by calling AE title in Remote AE presets) or to a fixed preset, in batches, retrying with back-off until delivered.
+
+**Pseudonymise or anonymise.**
+- *Pseudonymise*: the patient gets a study number (`PREFIX` + counter, e.g. `STUDY-0001`), stored in the key list. Register patients by hand (original patient ID, optional study number and name — empty means the next number), by CSV import, or let the relay assign the next number; a pipeline can also accept *only* pre-registered patients (others are quarantined, and can be registered and released straight from the quarantine list). Administrators can correct a key list entry (e.g. a typo in the patient ID) or delete it; the tool warns when studies were already sent under that study number, because those keep the values they were sent with.
+- *Anonymise*: a one-way code (per patient or per study); no key list is kept.
+
+**Looking up the original patient.** In the *Look up original patient* card, enter a study number, new or original accession number, study UID or original patient ID. Per pipeline you choose whether all users or only administrators may do this; every lookup, key-list view and export is written to the audit log.
+
+**Quarantine and blackout rules.** Open a quarantined image, drag rectangles over the patient data and save it as a rule — the condition is pre-filled from the image (modality, manufacturer, model, size) — then release it; other images waiting for the same device are re-checked in one go. Rules use the CTP `DicomPixelAnonymizer` format, so existing CTP scripts can be pasted in. *Test a DICOM file* shows which rule matches a sample image. Quarantined originals are deleted after 14 days (configurable).
+
+**Importing an RSNA CTP setup.** *Import CTP…* reads CTP's `config.xml` plus the scripts it uses (or a ZIP of the CTP folder) and turns every CTP pipeline with a DicomImportService into a relay pipeline: port and accepted AE titles/hosts, DicomFilter script → filter condition, DicomPixelAnonymizer script → site blackout rules (entries already in the built-in library are skipped; negative offsets from the right/bottom edge are supported), DicomAnonymizer script (XML or the older properties format) → identity mode, dates, UIDs, private tags, kept/removed attributes and clinical trial attributes, the lookup table's Patient ID entries → study number registry, and DicomExportService → destination (an existing Remote AE preset, or a new one). The relay keeps the PS3.15 Basic Profile as its baseline, so the preview lists per pipeline what was taken over exactly, what is approximated (e.g. a fixed CTP `@incrementdate` becomes a per-patient shift; `@hash` codes differ from CTP's) and what is not supported. Nothing is saved until you confirm; imported pipelines start disabled so they do not clash with a CTP that is still running.
+
+Storage: `<data dir>/relay/` — `pipelines.json`, `pixel_rules.script`, the per-pipeline spool/quarantine folders and `keystore.sqlite` (key list, study mapping and the per-pipeline secrets; owner-only permissions). **Back up `keystore.sqlite`**: without it study numbers cannot be traced back and new studies of known patients get new numbers. With Docker, publish each pipeline's port in `docker-compose.yml`.
+
+Always check a sample of the output before data leaves the hospital: a rule only covers the device layouts it was written for.
+
 ### DICOMDIR
 - **Reader**: upload a DICOMDIR file to browse the Patient → Study → Series → Instance hierarchy
 - **Generator**: upload individual DICOM files or an entire folder; a standards-compliant DICOM File Set (DICOMDIR + organised instance files) is generated using `pydicom.FileSet` and returned as a downloadable ZIP
@@ -600,6 +627,8 @@ All templates are editable before sending. Raw HL7 text can also be pasted direc
 - flask-socketio
 - simple-websocket
 - requests (DICOMweb tab)
+- numpy, Pillow (image previews, relay pixel blackout)
+- python-gdcm (decodes JPEG Lossless / JPEG-LS / JPEG 2000 for the relay's blackout)
 
 The compiled `.exe` has **no runtime requirements**.
 
@@ -612,6 +641,7 @@ The compiled `.exe` has **no runtime requirements**.
 | Local DICOM SCP | 11112 |
 | HL7 MLLP Listener | 2575 |
 | Web UI | 5000 |
+| Anonymisation relay pipelines | one per pipeline, chosen when you create it |
 
 Configure in **Settings** tab or `~/.pacs_admin_tool/config.json`.
 
@@ -634,3 +664,9 @@ The DICOM decoder Web Worker scripts bundled under `web/static/decoders/` origin
 - `decoders/pdfjs/` — JPEG 2000 / JPEG Baseline decoders adapted from [Mozilla PDF.js](https://github.com/mozilla/pdf.js) (Apache-2.0)
 - `decoders/rii-mango/` — JPEG Lossless decoder from [rii-mango/jpeg-lossless-decoder-js](https://github.com/rii-mango/JPEG-Lossless-decoder-JS) (MIT)
 - `decoders/dwv/` — RLE decoder from the dwv project (GPL-3.0)
+
+The anonymisation relay builds on:
+
+- **RSNA Clinical Trial Processor (CTP)** — the built-in burned-in annotation library (`dicom/deid/pixel_library.py`) is CTP's `DicomPixelAnonymizer.script`, compiled by John Perry and the CTP community ([github.com/johnperry/CTP](https://github.com/johnperry/CTP), RSNA public license); the condition and signature syntax is CTP-compatible.
+- **DICOM PS3.15 Annex E** (NEMA) — attribute actions and the safe private attribute list are generated from the standard's DocBook source.
+- **Karnak** ([github.com/OsiriX-Foundation/karnak](https://github.com/OsiriX-Foundation/karnak)) — design inspiration for per-destination pipelines and HMAC-based pseudonymisation; no code is copied.

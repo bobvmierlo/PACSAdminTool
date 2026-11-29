@@ -36,6 +36,7 @@ function showTab(name) {
   if (name === "dashboard") loadDashboard();
   if (name === "scp")       loadSCPStudies();
   if (name === "dicomize")  dzLoadPresets();
+  if (name === "relay")     relayInit();
 }
 
 function applyAdvancedTabVisibility() {
