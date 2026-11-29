@@ -1,5 +1,25 @@
 # Changelog
 
+## v3.7.0 — 2026-11-29
+
+### Fixed — [#180](https://github.com/bobvmierlo/PACSAdminTool/pull/180)
+
+- Single-frame colour images, such as ultrasound, no longer show up as a thin 3-pixel strip in image previews.
+- When a receiving system accepts an image but returns a warning, the image is now counted as sent instead of failed.
+
+### New — [#180](https://github.com/bobvmierlo/PACSAdminTool/pull/180)
+
+- **Anonymisation Relay** — a new tab with an always-on de-identification gateway. Send a study from your PACS to a relay pipeline and it is de-identified and sent back automatically, with nothing to download or upload. Received images are saved to disk first, so nothing is lost if the app restarts.
+- **Filtering** — each pipeline can choose which images to pass on by modality or by a custom condition, and how to handle structured reports. Embedded PDF and CDA documents and vendor raw data are never forwarded.
+- **Burned-in text blackout** — text burned into the image is blacked out using your own site rules plus the RSNA CTP rule library. Images that probably contain burned-in text but match no rule (for example ultrasound, screen captures and dose screens) are held in quarantine instead of being sent.
+- **Header de-identification** — patient and study details are removed following the DICOM standard's de-identification profile, with options for safe private tags, patient characteristics, device and institution details, descriptions, and dates (removed, kept or shifted per patient). Resending a study gives the same new identifiers every time.
+- **Pseudonymise or anonymise** — choose between study numbers kept in a key list (add patients by hand, import them from CSV, or assign them automatically) or a one-way code with no key list. A pipeline can be set to accept only patients registered in advance.
+- **Patient lookup** — find the original patient from a study number, accession number or study identifier. Every lookup is logged, and each pipeline sets whether all users or only admins may look up patients.
+- **Quarantine review** — drag over burned-in text in a quarantined image to create a blackout rule, then release it. Unregistered patients can be registered and released from the same list.
+- **Key list maintenance** — admins can correct, delete and browse key list entries, with a warning when studies were already sent under that study number.
+- **Import from RSNA CTP** — bring in an existing CTP setup from its configuration file and scripts, or from a ZIP of the CTP folder. A preview shows per pipeline what was taken over exactly, what was approximated and what is not supported. Nothing is saved until you confirm, and imported pipelines start disabled.
+- Available in English and Dutch, with a new Help section.
+
 ## v3.6.4 — 2026-10-19
 
 ### Improved — [#177](https://github.com/bobvmierlo/PACSAdminTool/pull/177)
