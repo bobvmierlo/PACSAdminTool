@@ -15,7 +15,9 @@ not present at the top level is searched for inside sequences, so
 ``CodeMeaning`` finds the first code meaning anywhere in the object.
 Methods: equals, equalsIgnoreCase, contains, containsIgnoreCase, startsWith,
 startsWithIgnoreCase, endsWith, endsWithIgnoreCase, matches (regular
-expression, full match), isBlank, exists. ``true.`` and ``false.`` are literals.
+expression, full match), isLessThan, isGreaterThan (numeric), isBlank, exists.
+``true.`` and ``false.`` are literals; ``//`` starts a comment (CTP filter
+scripts).
 
 The expression is parsed into a small tree — nothing is ever passed to eval().
 """
@@ -35,7 +37,7 @@ class ConditionError(ValueError):
 _METHODS_WITH_ARG = {
     "equals", "equalsignorecase", "contains", "containsignorecase",
     "startswith", "startswithignorecase", "endswith", "endswithignorecase",
-    "matches",
+    "matches", "islessthan", "isgreaterthan",
 }
 _METHODS_NO_ARG = {"isblank", "exists"}
 
@@ -84,6 +86,14 @@ class _Test:
             return value.lower().endswith(arg.lower())
         if m == "matches":
             return bool(self.regex.fullmatch(value))
+        if m in ("islessthan", "isgreaterthan"):
+            # CTP: strip everything but digits and '.', false when unparsable.
+            try:
+                a = float(re.sub(r"[^0-9.]", "", value))
+                b = float(re.sub(r"[^0-9.]", "", arg))
+            except ValueError:
+                return False
+            return a < b if m == "islessthan" else a > b
         return False  # pragma: no cover — rejected by the parser
 
 
@@ -246,12 +256,32 @@ class _Parser:
                              else f"unexpected {kind!r} in condition")
 
 
+def strip_comments(source: str) -> str:
+    """Remove ``//`` comments (outside quoted strings), as CTP filters allow."""
+    out = []
+    for line in source.splitlines():
+        in_str = esc = False
+        cut = len(line)
+        for i, ch in enumerate(line):
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = not in_str
+            elif not in_str and line.startswith("//", i):
+                cut = i
+                break
+        out.append(line[:cut])
+    return "\n".join(out)
+
+
 def parse_condition(source: str) -> Condition:
     """Parse *source*; raises ConditionError on a syntax error.
 
     An empty / whitespace-only expression matches everything.
     """
-    source = (source or "").strip()
+    source = strip_comments(source or "").strip()
     if not source:
         return Condition("", _Literal(True))
     parser = _Parser(_tokenize(source))

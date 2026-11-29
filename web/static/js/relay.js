@@ -804,3 +804,122 @@ async function relayReleaseCurrent(force) {
   const outcome = await _relayReleaseItem(_relayDraw.item, force);
   if (outcome) relayCloseDraw();
 }
+
+// ── Import from RSNA CTP ───────────────────────────────────────────
+
+let _relayCtp = { files: [], result: null };
+
+function relayCtpOpen() {
+  _relayCtp = { files: [], result: null };
+  document.getElementById("relay-ctp-files").value = "";
+  document.getElementById("relay-ctp-result").innerHTML = "";
+  document.getElementById("relay-ctp-status").textContent = "";
+  document.getElementById("relay-ctp-apply").disabled = true;
+  document.getElementById("relay-ctp-rules-wrap").style.display = "none";
+  document.getElementById("relay-ctp-modal").classList.add("open");
+}
+
+function relayCtpClose() { document.getElementById("relay-ctp-modal").classList.remove("open"); }
+
+function _relayCtpForm() {
+  const fd = new FormData();
+  _relayCtp.files.forEach(f => fd.append("files", f, f.webkitRelativePath || f.name));
+  return fd;
+}
+
+async function relayCtpPreview() {
+  _relayCtp.files = Array.from(document.getElementById("relay-ctp-files").files || []);
+  const st = document.getElementById("relay-ctp-status");
+  const box = document.getElementById("relay-ctp-result");
+  if (!_relayCtp.files.length) { st.textContent = rt("ctp_pick", "Choose files first."); return; }
+  st.textContent = rt("ctp_analysing", "Analysing…");
+  box.innerHTML = "";
+  document.getElementById("relay-ctp-apply").disabled = true;
+  try {
+    const data = await _relayFetch("/api/relay/import/ctp/preview", { method: "POST", body: _relayCtpForm() });
+    _relayCtp.result = data;
+    st.textContent = rt("ctp_found", "{n} pipeline(s) found in {f}", { n: data.proposals.length, f: data.config });
+    _relayCtpRender();
+  } catch (e) {
+    st.textContent = "";
+    box.innerHTML = `<div style="color:#dc2626; font-size:13px">${_relayEsc(e.message)}</div>`;
+  }
+}
+
+function _relayNoteColor(level) {
+  return { ok: "#15803d", warn: "#b45309", err: "#dc2626" }[level] || "#555";
+}
+
+function _relayCtpRender() {
+  const d = _relayCtp.result;
+  const box = document.getElementById("relay-ctp-result");
+  const modeLabel = m => m === "anonymize" ? rt("mode_anon_short", "anonymise") : rt("mode_pseudo_short", "pseudonymise");
+  const datesLabel = v => ({ remove: rt("dates_remove", "Remove"), shift: rt("dates_shift", "Shift"), keep: rt("dates_keep", "Keep") })[v] || v;
+  let html = (d.notes || []).map(n => `<div style="font-size:12px; color:${_relayNoteColor(n.level)}">${_relayEsc(n.text)}</div>`).join("");
+  html += d.proposals.map(pr => {
+    const p = pr.pipeline;
+    const dest = p.destination.mode === "preset" ? p.destination.preset : rt("dest_sender_short", "back to sender");
+    const icon = { ok: "✓", warn: "!", err: "✗", info: "·" };
+    return `<div class="card" style="margin:10px 0 0; padding:12px">
+      <label style="display:flex; gap:8px; align-items:center; font-weight:600">
+        <input type="checkbox" class="relay-ctp-include" data-index="${pr.index}" ${pr.recommended ? "checked" : ""} style="width:auto">
+        ${_relayEsc(p.name)}</label>
+      <div class="field-grid" style="margin-top:8px">
+        <div class="field"><label>${_relayEsc(rt("name", "Name"))}</label><input class="relay-ctp-name" data-index="${pr.index}" value="${_relayEsc(p.name)}" maxlength="64"></div>
+        <div class="field"><label>${_relayEsc(rt("ae_title", "AE title"))}</label><input class="relay-ctp-ae" data-index="${pr.index}" value="${_relayEsc(p.ae_title)}" maxlength="16"></div>
+        <div class="field"><label>${_relayEsc(rt("port", "Port"))}</label><input class="relay-ctp-port" data-index="${pr.index}" type="number" min="1" max="65535" value="${_relayEsc(p.port)}"></div>
+        <div class="field"><label>&nbsp;</label><label style="display:flex; gap:6px; align-items:center"><input type="checkbox" class="relay-ctp-enabled" data-index="${pr.index}" style="width:auto"> ${_relayEsc(rt("ctp_enable_now", "Start listening right away"))}</label></div>
+      </div>
+      ${pr.validation ? `<div style="color:#dc2626; font-size:12px; margin-top:4px">${_relayEsc(pr.validation)}</div>` : ""}
+      <div style="font-size:12px; color:#555; margin-top:8px">
+        ${_relayEsc(modeLabel(p.mode))}${p.pseudonym.prefix ? " · " + _relayEsc(p.pseudonym.prefix) + "…" : ""}
+        · ${_relayEsc(rt("dates", "Dates"))}: ${_relayEsc(datesLabel(p.dates))}
+        · ${_relayEsc(rt("col_destination", "Result goes to"))}: ${_relayEsc(dest)}
+        ${pr.registry_count ? " · " + _relayEsc(rt("ctp_registry", "{n} key list entries", { n: pr.registry_count })) : ""}
+        ${p.filter.condition ? `<div style="font-family:monospace; font-size:11px; margin-top:4px">${_relayEsc(p.filter.condition)}</div>` : ""}
+      </div>
+      <ul style="margin:8px 0 0; padding-left:18px; font-size:12px">
+        ${pr.notes.map(n => `<li style="color:${_relayNoteColor(n.level)}"><b>${icon[n.level] || "·"}</b> ${_relayEsc(n.text)}</li>`).join("")}
+      </ul>
+    </div>`;
+  }).join("");
+  html += `<p style="font-size:12px; color:#888; margin-top:10px">${_relayEsc(rt("ctp_after",
+    "Imported pipelines can be adjusted afterwards with Edit. Check a test study before using them for real data."))}</p>`;
+  box.innerHTML = html;
+  const rw = document.getElementById("relay-ctp-rules-wrap");
+  rw.style.display = d.pixel_rules_new ? "" : "none";
+  document.getElementById("relay-ctp-rules-label").textContent =
+    rt("ctp_rules", "Also add {n} pixel blackout rule(s) that are not in the built-in library", { n: d.pixel_rules_new });
+  document.getElementById("relay-ctp-apply").disabled = false;
+}
+
+async function relayCtpApply() {
+  const pick = (cls, idx) => document.querySelector(`.${cls}[data-index="${idx}"]`);
+  const selection = [...document.querySelectorAll(".relay-ctp-include")].filter(cb => cb.checked).map(cb => {
+    const i = cb.dataset.index;
+    return { index: Number(i), name: pick("relay-ctp-name", i).value.trim(), ae_title: pick("relay-ctp-ae", i).value.trim(),
+             port: parseInt(pick("relay-ctp-port", i).value, 10), enabled: pick("relay-ctp-enabled", i).checked };
+  });
+  if (!selection.length) { toast(rt("ctp_none", "Select at least one pipeline."), "warn"); return; }
+  const fd = _relayCtpForm();
+  fd.append("selection", JSON.stringify(selection));
+  fd.append("import_rules", document.getElementById("relay-ctp-rules").checked ? "1" : "0");
+  const btn = document.getElementById("relay-ctp-apply");
+  btn.disabled = true;
+  try {
+    const data = await _relayFetch("/api/relay/import/ctp/apply", { method: "POST", body: fd });
+    let msg = rt("ctp_done", "Imported {n} pipeline(s)", { n: data.created.length });
+    if (data.registry_added) msg += " · " + rt("ctp_done_registry", "{n} key list entries", { n: data.registry_added });
+    if (data.pixel_rules_added) msg += " · " + rt("ctp_done_rules", "{n} blackout rule(s)", { n: data.pixel_rules_added });
+    if (data.presets_created.length) msg += " · " + rt("ctp_done_presets", "new Remote AE preset(s): {p}", { p: data.presets_created.join(", ") });
+    toast(msg, "ok", 9000);
+    if (data.registry_errors && data.registry_errors.length) toast(data.registry_errors.slice(0, 5).join("; "), "warn", 9000);
+    relayCtpClose();
+    if (typeof loadConfig === "function") await loadConfig();
+    await relayLoadPipelines();
+    relayLoadRules();
+  } catch (e) {
+    toast(e.message, "err", 10000);
+    btn.disabled = false;
+  }
+}

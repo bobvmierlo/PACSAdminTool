@@ -665,3 +665,202 @@ def test_listener_retries_busy_port(tmp_path, monkeypatch):
     finally:
         blocker.close()
         mgr.shutdown()
+
+
+# ── CTP import ───────────────────────────────────────────────────────────────
+
+CTP_CONFIG = """<Configuration>
+  <Server port="80"/>
+  <Pipeline name="Study Long">
+    <DicomImportService name="Import" class="org.rsna.ctp.stdstages.DicomImportService"
+        root="roots/import" port="{port}">
+      <accept calledAET="CTP_LONG"/>
+      <accept callingAET="PACS1"/>
+    </DicomImportService>
+    <DicomFilter name="Filter" class="org.rsna.ctp.stdstages.DicomFilter" root="r/f"
+        script="scripts/filter.script"/>
+    <DicomPixelAnonymizer name="Pix" class="org.rsna.ctp.stdstages.DicomPixelAnonymizer"
+        root="r/p" script="scripts/pixel.script"/>
+    <IDMap name="Map" class="org.rsna.ctp.stdstages.IDMap" root="r/m"/>
+    <DicomAnonymizer name="Anon" class="org.rsna.ctp.stdstages.DicomAnonymizer" root="r/a"
+        script="scripts/anon.script" lookupTable="scripts/LookupTable.properties"/>
+    <DicomExportService name="Export" class="org.rsna.ctp.stdstages.DicomExportService"
+        root="r/e" url="dicom://RESEARCHPACS:CTP_LONG@10.1.2.3:104"/>
+  </Pipeline>
+  <Pipeline name="Storage only">
+    <DicomImportService name="Import2" class="org.rsna.ctp.stdstages.DicomImportService"
+        root="r/i2" port="{port2}"/>
+    <FileStorageService name="Store" class="org.rsna.ctp.stdstages.FileStorageService" root="s"/>
+  </Pipeline>
+  <Pipeline name="HTTP only">
+    <HttpImportService name="H" class="org.rsna.ctp.stdstages.HttpImportService" root="h" port="9"/>
+  </Pipeline>
+</Configuration>"""
+
+CTP_ANON_XML = """<script>
+ <p t="DATEINC">-120</p>
+ <p t="SITEID">7</p>
+ <p t="TRIALNAME">LongTrial</p>
+ <e en="T" t="00100010" n="PatientName">@hash(this,10)</e>
+ <e en="T" t="00100020" n="PatientID">@lookup(this,ptid)</e>
+ <e en="T" t="00080050" n="AccessionNumber">@hash(this,16)</e>
+ <e en="T" t="00080020" n="StudyDate">@incrementdate(this,@DATEINC)</e>
+ <e en="T" t="0020000d" n="StudyInstanceUID">@hashuid(@UIDROOT,this)</e>
+ <e en="T" t="00100040" n="PatientSex">@keep()</e>
+ <e en="T" t="00081030" n="StudyDescription">@keep()</e>
+ <e en="T" t="0008103e" n="SeriesDescription">@keep()</e>
+ <e en="T" t="00081010" n="StationName">@remove()</e>
+ <e en="T" t="00080070" n="Manufacturer">@empty()</e>
+ <e en="T" t="00102180" n="Occupation">@keep()</e>
+ <e en="T" t="00120020" n="ClinicalTrialProtocolID">@param(@TRIALNAME)</e>
+ <e en="T" t="00120030" n="ClinicalTrialSiteID">@param(@SITEID)</e>
+ <e en="F" t="00081050" n="PerformingPhysicianName">@keep()</e>
+ <k en="T" t="0018">Keep group 0018</k>
+ <k en="T" t="safeprivateelements">Keep safe private elements</k>
+ <r en="T" t="privategroups">Remove private groups</r>
+ <r en="T" t="curves">Remove curves</r>
+ <r en="T" t="overlays">Remove overlays</r>
+</script>"""
+
+
+def _ctp_files(port=1104, port2=1105, anon=CTP_ANON_XML):
+    from dicom.deid.pixel_library import CTP_PIXEL_SCRIPT
+    return {
+        "CTP/config.xml": CTP_CONFIG.format(port=port, port2=port2).encode(),
+        "CTP/scripts/anon.script": anon.encode(),
+        "CTP/scripts/LookupTable.properties": b"# key list\nptid/PAT001 = LONG-001\nptid/PAT002=LONG-002\nacc/1=2\n",
+        "CTP/scripts/filter.script": b'// CT and MR only\nModality.equals("CT") + Modality.equals("MR") // end\n',
+        "CTP/scripts/pixel.script": (CTP_PIXEL_SCRIPT + '\nOur echo\n { Modality.equals("US") }\n (0,0,100,10) (-20,-10,20,10)\n').encode(),
+    }
+
+
+class TestCtpImport:
+    def _analyse(self, files, remote_aes=None):
+        from dicom.deid.ctp_import import analyse_bundle
+        from dicom.relay import default_pipeline
+        return analyse_bundle(files, remote_aes=remote_aes or [], defaults=default_pipeline())
+
+    def test_full_translation(self):
+        r = self._analyse(_ctp_files())
+        assert [p["pipeline"]["name"] for p in r["proposals"]] == ["Study Long", "Storage only"]
+        pr = r["proposals"][0]
+        p = pr["pipeline"]
+        assert pr["recommended"] and not r["proposals"][1]["recommended"]
+        assert (p["ae_title"], p["port"], p["enabled"]) == ("CTP_LONG", 1104, False)
+        assert p["allowed_calling_aes"] == ["PACS1"]
+        assert p["mode"] == "pseudonymize" and p["pseudonym"]["unknown_patient"] == "quarantine"
+        assert pr["_registry"] == {"PAT001": "LONG-001", "PAT002": "LONG-002"}
+        assert p["dates"] == "shift" and p["date_shift_max_days"] == 120
+        assert p["accession"] == "hash"
+        assert p["retain"]["safe_private"] and p["retain"]["patient_characteristics"]
+        assert not p["retain"]["device_identity"] and not p["retain"]["uids"]
+        assert p["keep_descriptions"]
+        assert "(0010,2180)" in p["keep_tags"]          # Occupation: PS3.15 removes it
+        assert "(0008,0070)" in p["remove_tags"]        # Manufacturer: PS3.15 keeps it
+        assert "(0008,1050)" not in p["keep_tags"]      # disabled entry ignored
+        assert p["trial"]["protocol_id"] == "LongTrial" and p["trial"]["site_id"] == "7"
+        assert p["destination"] == {"mode": "preset", "preset": "RESEARCHPACS (10.1.2.3)"}
+        assert p["calling_ae"] == "CTP_LONG"
+        assert r["presets"][0]["ae_title"] == "RESEARCHPACS"
+        cond = parse_condition(p["filter"]["condition"])
+        assert cond.matches(make_ds(modality="MR")) and not cond.matches(make_ds(modality="US"))
+        assert r["pixel_rules_new"] == 1                 # built-in entries are not duplicated
+        sigs = px.parse_script(r["pixel_rules_text"])
+        assert sigs[0].regions == [(0, 0, 100, 10), (-20, -10, 20, 10)]
+        assert any("HTTP only" in n["text"] for n in r["notes"])
+        from dicom.relay import validate_pipeline
+        assert validate_pipeline(p, [], {}) is None
+
+    def test_existing_preset_reused_and_zip(self):
+        import zipfile as zf_mod
+        from dicom.deid.ctp_import import expand_bundle
+        buf = io.BytesIO()
+        with zf_mod.ZipFile(buf, "w") as zf:
+            for k, v in _ctp_files().items():
+                zf.writestr(k, v)
+            zf.writestr("CTP/libraries/big.jar", b"x" * 10)        # ignored
+            zf.writestr("../evil.xml", b"<x/>")                     # path traversal dropped
+        files = expand_bundle([("ctp.zip", buf.getvalue())])
+        assert "CTP/config.xml" in files and not any("jar" in f or "evil" in f for f in files)
+        r = self._analyse(files, remote_aes=[{"name": "Research", "ae_title": "researchpacs",
+                                              "host": "10.1.2.3", "port": 104}])
+        assert r["proposals"][0]["pipeline"]["destination"]["preset"] == "Research"
+        assert r["presets"] == []
+
+    def test_properties_format_and_hash_mode(self):
+        from dicom.deid.ctp_import import parse_anonymizer_script
+        text = ("param.DATEINC = -30\n"
+                "set.[0010,0020]PatientID = @hashptid(@SITEID,this)\n"
+                "#set.[0008,0080]InstitutionName = @keep()\n"
+                "set.[0008,0020]StudyDate = @keep()\n"
+                "keep.group18 = Keep group 18\n"
+                "remove.privategroups = Remove private groups\n")
+        a = parse_anonymizer_script(text)
+        assert a["elements"][0x00100020][0] is True
+        assert a["elements"][0x00080080][0] is False
+        assert a["keep_groups"] == {0x18} and "privategroups" in a["remove"]
+        r = self._analyse(_ctp_files(anon=text))
+        p = r["proposals"][0]["pipeline"]
+        assert p["mode"] == "anonymize" and p["dates"] == "keep"
+        assert not p["retain"]["safe_private"] and not p["retain"]["institution_identity"]
+        assert any("different code" in n["text"] for n in r["proposals"][0]["notes"])
+
+    def test_missing_files_are_reported(self):
+        from dicom.deid.ctp_import import ImportError_
+        r = self._analyse({"config.xml": CTP_CONFIG.format(port=1, port2=2).encode()})
+        levels = [n["level"] for n in r["proposals"][0]["notes"]]
+        assert levels.count("err") >= 3          # filter, pixel and anonymizer scripts missing
+        with pytest.raises(ImportError_):
+            self._analyse({"scripts/anon.script": b"<script/>"})
+
+    def test_negative_regions_from_right_bottom(self):
+        ds = make_ds(rows=40, cols=50)
+        img = np.full((40, 50), 200, np.uint8)
+        img[0, 0] = 5                               # darkest value → fill value
+        ds.PixelData = img.tobytes()
+        px.apply_blackout(ds, [(-10, -5, 10, 5)])   # bottom-right 10×5 corner
+        arr = roundtrip(ds).pixel_array
+        assert (arr[35:40, 40:50] == 5).all()
+        assert arr[1:35].min() == 200 and arr[1:, :40].min() == 200
+
+    def test_filter_comments_and_numeric(self):
+        cond = parse_condition('// header\nRows.isGreaterThan("32") * Columns.isLessThan("100") // x')
+        assert cond.matches(make_ds(rows=64, cols=64))
+        assert not cond.matches(make_ds(rows=16, cols=64))
+        assert parse_condition('SeriesDescription.contains("a//b")').matches(
+            make_ds(series_description="xa//bx"))
+
+
+class TestCtpImportApi:
+    def _post(self, client, url, files, **form):
+        data = {"files": [(io.BytesIO(v), k) for k, v in files.items()]}
+        data.update(form)
+        return client.post(url, data=data, content_type="multipart/form-data")
+
+    def test_preview_and_apply(self, admin_client, app):
+        import web.context as ctx
+        port = _free_port()
+        files = _ctp_files(port=port, port2=_free_port())
+        r = self._post(admin_client, "/api/relay/import/ctp/preview", files)
+        assert r.status_code == 200, r.json
+        assert r.json["proposals"][0]["validation"] is None
+        assert "_registry" not in r.json["proposals"][0]
+        assert admin_client.get("/api/relay/pipelines").json["pipelines"] == []   # nothing saved
+
+        # All-or-nothing: an invalid AE title blocks the whole import
+        bad = json.dumps([{"index": 0, "ae_title": "", "port": port}])
+        r = self._post(admin_client, "/api/relay/import/ctp/apply", files, selection=bad)
+        assert r.status_code == 400
+        assert admin_client.get("/api/relay/pipelines").json["pipelines"] == []
+
+        sel = json.dumps([{"index": 0, "ae_title": "CTP_LONG", "port": port, "enabled": False}])
+        r = self._post(admin_client, "/api/relay/import/ctp/apply", files, selection=sel,
+                       import_rules="1")
+        assert r.status_code == 200, r.json
+        assert r.json["registry_added"] == 2 and r.json["pixel_rules_added"] == 1
+        assert r.json["presets_created"] == ["RESEARCHPACS (10.1.2.3)"]
+        assert any(ae["name"] == "RESEARCHPACS (10.1.2.3)" for ae in ctx.config["remote_aes"])
+        pl = admin_client.get("/api/relay/pipelines").json["pipelines"]
+        assert len(pl) == 1 and pl[0]["enabled"] is False and pl[0]["name"] == "Study Long"
+        assert admin_client.get("/api/relay/lookup?q=LONG-002").json["patients"][0]["original_id"] == "PAT002"
+        assert "Our echo" in admin_client.get("/api/relay/pixel-rules").json["site"]

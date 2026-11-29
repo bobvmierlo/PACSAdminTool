@@ -51,7 +51,8 @@ class Signature:
                 "source": self.source, "line": self.line}
 
 
-_REGION_RE = re.compile(r"\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)")
+# CTP: a negative left/top is measured from the right/bottom edge.
+_REGION_RE = re.compile(r"\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)")
 
 
 def parse_script(text: str, source: str = "site") -> list[Signature]:
@@ -274,8 +275,13 @@ def apply_blackout(ds, regions: list) -> int:
 
     hit = 0
     for left, top, width, height in regions:
-        x0, y0 = max(0, int(left)), max(0, int(top))
-        x1, y1 = min(cols, int(left) + int(width)), min(rows, int(top) + int(height))
+        left, top = int(left), int(top)
+        if left < 0:
+            left += cols       # CTP: negative offsets count from the right/bottom
+        if top < 0:
+            top += rows
+        x0, y0 = max(0, left), max(0, top)
+        x1, y1 = min(cols, left + int(width)), min(rows, top + int(height))
         if x1 <= x0 or y1 <= y0:
             continue
         view[:, y0:y1, x0:x1, :] = fill

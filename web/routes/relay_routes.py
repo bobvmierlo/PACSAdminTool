@@ -506,3 +506,141 @@ def relay_rules_test():
     _audit("relay.pixel_rules.test", ip=_req_ip(), user=_req_user(),
            detail={"matched": sig.name if sig else None, "risk": risk})
     return jsonify(result)
+
+
+# ── Import from RSNA CTP ─────────────────────────────────────────────────────
+
+_CTP_MAX_UPLOAD = 64 * 1024 * 1024
+
+
+def _ctp_analyse():
+    """Read the uploaded CTP files and return (analysis, error_response)."""
+    from dicom.deid.ctp_import import ImportError_, analyse_bundle, expand_bundle
+    from dicom.relay import default_pipeline, validate_pipeline
+    uploads = request.files.getlist("files")
+    if not uploads:
+        return None, (jsonify({"ok": False, "error": "Upload CTP's config.xml and its "
+                                                    "scripts, or the CTP folder as a ZIP."}), 400)
+    raw, total = [], 0
+    for f in uploads:
+        data = f.read(_CTP_MAX_UPLOAD + 1)
+        total += len(data)
+        if total > _CTP_MAX_UPLOAD:
+            return None, (jsonify({"ok": False, "error": "Upload is larger than 64 MB."}), 400)
+        raw.append((f.filename or "upload", data))
+    try:
+        files = expand_bundle(raw)
+        result = analyse_bundle(files, remote_aes=ctx.config.get("remote_aes", []) or [],
+                                defaults=default_pipeline())
+    except ImportError_ as exc:
+        return None, (jsonify({"ok": False, "error": str(exc)}), 400)
+    existing = _mgr().load_pipelines()
+    for pr in result["proposals"]:
+        pr["validation"] = validate_pipeline(pr["pipeline"], existing, _mgr().reserved_ports())
+    return result, None
+
+
+@bp.route("/api/relay/import/ctp/preview", methods=["POST"])
+@require_admin
+def relay_ctp_preview():
+    err = _ready()
+    if err:
+        return err
+    result, err = _ctp_analyse()
+    if err:
+        return err
+    for pr in result["proposals"]:
+        pr.pop("_registry", None)
+    return jsonify({"ok": True, **result})
+
+
+@bp.route("/api/relay/import/ctp/apply", methods=["POST"])
+@require_admin
+def relay_ctp_apply():
+    """Create the selected pipelines. All-or-nothing on validation errors."""
+    import json as _json
+    from config.manager import save_config
+    from dicom.deid.store import PseudonymConflict
+    from dicom.relay import normalise_pipeline, validate_pipeline
+    err = _ready()
+    if err:
+        return err
+    result, err = _ctp_analyse()
+    if err:
+        return err
+    try:
+        selection = _json.loads(request.form.get("selection") or "[]")
+        import_rules = (request.form.get("import_rules", "1") or "1") not in ("0", "false")
+    except ValueError:
+        return jsonify({"ok": False, "error": "Invalid selection."}), 400
+    chosen = []
+    for sel in selection if isinstance(selection, list) else []:
+        try:
+            pr = result["proposals"][int(sel.get("index"))]
+        except (TypeError, ValueError, IndexError, AttributeError):
+            continue
+        p = dict(pr["pipeline"])
+        p["ae_title"] = str(sel.get("ae_title", p["ae_title"])).strip()
+        try:
+            p["port"] = int(sel.get("port", p["port"]))
+        except (TypeError, ValueError):
+            p["port"] = 0
+        p["name"] = str(sel.get("name", p["name"])).strip()[:64] or p["name"]
+        p["enabled"] = bool(sel.get("enabled", False))
+        chosen.append((normalise_pipeline(p), pr["_registry"]))
+    if not chosen:
+        return jsonify({"ok": False, "error": "Select at least one pipeline."}), 400
+
+    # Validate everything before writing anything.
+    m = _mgr()
+    others = m.load_pipelines()
+    errors = {}
+    for p, _reg in chosen:
+        e = validate_pipeline(p, others, m.reserved_ports())
+        if e:
+            errors[p["name"]] = e
+        others = others + [dict(p, id=p.get("id") or f"new-{len(others)}")]
+    if errors:
+        return jsonify({"ok": False, "error": "Nothing was imported — fix these first: "
+                        + "; ".join(f"{k}: {v}" for k, v in errors.items()),
+                        "errors": errors}), 400
+
+    # Remote AE presets for the CTP export destinations
+    wanted = {p["destination"].get("preset") for p, _ in chosen
+              if p["destination"].get("mode") == "preset"}
+    presets = ctx.config.setdefault("remote_aes", [])
+    names = {ae.get("name") for ae in presets}
+    created_presets = []
+    for pre in result["presets"]:
+        if pre["name"] in wanted and pre["name"] not in names:
+            presets.append(dict(pre))
+            created_presets.append(pre["name"])
+    if created_presets:
+        save_config(ctx.config)
+
+    created, registry_added, registry_errors = [], 0, []
+    for p, reg in chosen:
+        saved = m.upsert(p)
+        created.append({"id": saved["id"], "name": saved["name"],
+                        "ae_title": saved["ae_title"], "port": saved["port"]})
+        ps = saved.get("pseudonym") or {}
+        for orig, pseudo in reg.items():
+            try:
+                m.store.register(saved["id"], orig, pseudo, prefix=ps.get("prefix", ""),
+                                 digits=int(ps.get("digits", 4)), source="import")
+                registry_added += 1
+            except (ValueError, PseudonymConflict) as exc:
+                registry_errors.append(f"{orig}: {exc}")
+    rules_added = 0
+    if import_rules and result["pixel_rules_new"]:
+        text = m.site_rules_text()
+        m.save_site_rules((text.rstrip("\n") + "\n\n" if text.strip() else "")
+                          + result["pixel_rules_text"])
+        rules_added = result["pixel_rules_new"]
+    _audit("relay.import.ctp", ip=_req_ip(), user=_req_user(),
+           detail={"config": result["config"], "pipelines": created,
+                   "presets_created": created_presets, "registry_added": registry_added,
+                   "registry_errors": len(registry_errors), "pixel_rules_added": rules_added})
+    return jsonify({"ok": True, "created": created, "presets_created": created_presets,
+                    "registry_added": registry_added, "registry_errors": registry_errors[:50],
+                    "pixel_rules_added": rules_added})

@@ -2048,7 +2048,10 @@
     <div class="card">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px">
         <h3 style="margin:0" data-i18n="relay.pipelines">Relay pipelines</h3>
-        <button class="btn primary relay-admin" onclick="relayEdit(null)" data-i18n="relay.new_pipeline">+ New pipeline</button>
+        <div style="display:flex; gap:6px; flex-wrap:wrap">
+          <button class="btn relay-admin" onclick="relayCtpOpen()" data-i18n="relay.ctp_import">Import CTP…</button>
+          <button class="btn primary relay-admin" onclick="relayEdit(null)" data-i18n="relay.new_pipeline">+ New pipeline</button>
+        </div>
       </div>
       <p style="font-size:12px; color:#888; margin:0 0 10px" data-i18n="relay.intro">
         Send a study from the PACS to a pipeline's AE title and port. The relay blacks out burned-in patient data, de-identifies the header (DICOM PS3.15 Basic Profile) with a study number or a one-way pseudonym, and sends the result back to the PACS automatically. Images that cannot be cleaned safely wait in quarantine.
@@ -2264,6 +2267,30 @@
         <button class="btn danger" id="relay-edit-delete" onclick="relayDeletePipeline()" style="margin-right:auto" data-i18n="relay.delete">Delete</button>
         <button class="btn" onclick="relayCloseEdit()" data-i18n="common.cancel">Cancel</button>
         <button class="btn primary" onclick="relaySavePipeline()" data-i18n="common.save">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Relay: import from RSNA CTP ───────────────────────────────── -->
+  <div class="modal-backdrop" id="relay-ctp-modal" onclick="if(event.target===this)relayCtpClose()">
+    <div class="modal" style="width:min(98vw,1100px); max-height:92vh">
+      <div class="modal-header">
+        <span data-i18n="relay.ctp_title">Import RSNA CTP configuration</span>
+        <button class="modal-close" onclick="relayCtpClose()" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body" style="overflow-y:auto">
+        <p style="font-size:13px; margin:0" data-i18n="relay.ctp_intro">Select CTP's config.xml together with the scripts it uses (anonymizer, lookup table, filter, pixel anonymizer) — or a ZIP of the CTP folder. Each CTP pipeline with a DICOM import becomes a relay pipeline. Nothing is saved until you click Import.</p>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
+          <input type="file" id="relay-ctp-files" multiple accept=".xml,.zip,.script,.properties,.txt" style="width:auto">
+          <button class="btn primary" onclick="relayCtpPreview()" data-i18n="relay.ctp_analyse">Analyse</button>
+          <span id="relay-ctp-status" style="font-size:12px; color:#888"></span>
+        </div>
+        <div id="relay-ctp-result"></div>
+      </div>
+      <div style="padding:12px 18px; border-top:1px solid #e0e0e0; display:flex; gap:8px; justify-content:flex-end; align-items:center">
+        <label id="relay-ctp-rules-wrap" style="margin-right:auto; font-size:13px; display:none"><input type="checkbox" id="relay-ctp-rules" checked style="width:auto"> <span id="relay-ctp-rules-label"></span></label>
+        <button class="btn" onclick="relayCtpClose()" data-i18n="common.cancel">Cancel</button>
+        <button class="btn primary" id="relay-ctp-apply" onclick="relayCtpApply()" disabled data-i18n="relay.ctp_apply">Import selected</button>
       </div>
     </div>
   </div>
