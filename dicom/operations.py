@@ -461,9 +461,13 @@ def c_get(local_ae_title: str, remote_host: str, remote_port: int,
 def c_store(local_ae_title: str, remote_host: str, remote_port: int,
             remote_ae_title: str, dicom_paths: list[str],
             callback: Optional[Callable] = None,
-            tls: Optional[dict] = None) -> tuple[bool, str]:
+            tls: Optional[dict] = None,
+            file_result: Optional[Callable] = None) -> tuple[bool, str]:
     """
     Send one or more DICOM files via C-STORE.
+
+    *file_result*, when given, is called as ``file_result(path, ok, detail)``
+    for every file that was attempted (not when the association fails).
 
     Presentation contexts are negotiated dynamically from the files so that
     non-standard SOP classes (e.g. Multi-frame True Color Secondary Capture,
@@ -549,14 +553,22 @@ def c_store(local_ae_title: str, remote_host: str, remote_port: int,
         try:
             ds = pydicom.dcmread(path)
             status = assoc.send_c_store(ds)
-            if status and status.Status == 0x0000:
+            # 0xB000/0xB006/0xB007 are warnings: the object was stored.
+            if status and (status.Status == 0x0000 or (status.Status & 0xF000) == 0xB000):
                 succeeded += 1
                 if callback:
                     callback(f"Stored: {os.path.basename(path)}")
+                if file_result:
+                    file_result(path, True, f"0x{status.Status:04X}")
             else:
                 failed += 1
                 if callback:
                     callback(f"FAILED: {os.path.basename(path)} status=0x{status.Status:04X}" if status else f"FAILED: {path}")
+                if file_result:
+                    file_result(path, False, f"status 0x{status.Status:04X}" if status
+                                else "no response (timeout or aborted association)")
+                if not assoc.is_established:
+                    break
         except Exception as e:
             failed += 1
             detail = str(e)
@@ -568,8 +580,13 @@ def c_store(local_ae_title: str, remote_host: str, remote_port: int,
             logger.error(f"C-STORE error for {path}: {detail}")
             if callback:
                 callback(f"ERROR: {path}: {detail}")
+            if file_result:
+                file_result(path, False, detail)
+            if not assoc.is_established:
+                break
 
-    assoc.release()
+    if assoc.is_established:
+        assoc.release()
     return True, f"C-STORE done. Success: {succeeded}, Failed: {failed}"
 
 
@@ -820,8 +837,14 @@ class SCPListener:
                  n_event_callback: Optional[Callable] = None,
                  tls: Optional[dict] = None,
                  allowed_calling_aes: Optional[list] = None,
-                 allowed_hosts: Optional[list] = None):
+                 allowed_hosts: Optional[list] = None,
+                 store_handler: Optional[Callable] = None,
+                 accept_storage_commitment: bool = True):
         self.ae_title = ae_title
+        # Optional replacement for the default "save to storage_dir" C-STORE
+        # handler: called with the pynetdicom event, returns a status code.
+        self.store_handler = store_handler
+        self.accept_storage_commitment = accept_storage_commitment
         self.port = port
         self.tls = tls
         # Empty/None = accept any calling AE title / sender address.
@@ -940,7 +963,8 @@ class SCPListener:
         # association back to our port to deliver the commit result.
         # We must advertise StorageCommitmentPushModel as a supported context
         # so the association negotiation succeeds.
-        ae.add_supported_context(StorageCommitmentPushModel)
+        if self.accept_storage_commitment:
+            ae.add_supported_context(StorageCommitmentPushModel)
 
         storage_dir = self.storage_dir
         log_fn = self._log
@@ -1020,7 +1044,7 @@ class SCPListener:
             return 0x0000, None
 
         handlers = [
-            (evt.EVT_C_STORE, handle_store),
+            (evt.EVT_C_STORE, self.store_handler or handle_store),
             (evt.EVT_C_ECHO, handle_echo),
             (evt.EVT_N_EVENT_REPORT, handle_n_event_report),
         ]

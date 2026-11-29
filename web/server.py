@@ -239,6 +239,28 @@ from web.helpers import _cleanup_scp_storage, _schedule_nightly_cleanup
 _cleanup_scp_storage()
 _schedule_nightly_cleanup()
 
+
+def _start_relay():
+    """Start the anonymisation relay listeners (unattended, always on)."""
+    from dicom.relay import get_manager
+    from web.audit import log as _audit_log
+    from web.helpers import _log
+
+    def relay_log(message, level="info"):
+        _log("relay", message, level)
+
+    def relay_audit(event, detail):
+        _audit_log(event, user="relay", detail=detail)
+
+    try:
+        get_manager().configure(os.path.join(APP_DIR, "relay"), lambda: ctx.config,
+                                log_fn=relay_log, audit_fn=relay_audit)
+    except Exception:
+        logger.exception("Could not start the anonymisation relay")
+
+
+_start_relay()
+
 # ===========================================================================
 # Register route blueprints
 # ===========================================================================
