@@ -467,10 +467,11 @@ class TestRelayEndToEnd:
         # Key store: look up the original from the study number
         res = mgr.store.lookup("SX-001")
         assert res["patients"][0]["original_id"] == "PAT001"
-        assert res["studies"][0]["sent"] == 2
+        # The PACS stores the files just before the relay books them as sent.
+        assert _wait(lambda: mgr.store.lookup("SX-001")["studies"][0]["sent"] == 2)
         assert any(e == "relay.study.received" for e, _ in relay_env["audits"])
         rt = mgr.pipelines[p["id"]]
-        assert rt.queue_sizes() == {"incoming": 0, "outgoing": 0, "quarantine": 0}
+        assert _wait(lambda: rt.queue_sizes() == {"incoming": 0, "outgoing": 0, "quarantine": 0})
 
     def test_anonymise_mode_keeps_no_link(self, relay_env, tmp_path):
         mgr = relay_env["mgr"]
