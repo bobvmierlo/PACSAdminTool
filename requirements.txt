@@ -10,6 +10,12 @@
 pydicom~=3.0
 pynetdicom~=3.0
 
+# Pixel data handling (preview, anonymisation relay blackout)
+numpy~=2.5
+# Decodes JPEG Lossless / JPEG-LS / JPEG 2000 pixel data for the relay's
+# burned-in annotation blackout (Apache-2.0).
+python-gdcm~=3.2
+
 # HL7
 hl7~=0.4
 

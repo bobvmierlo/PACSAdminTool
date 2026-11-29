@@ -9,17 +9,24 @@ from PyInstaller.utils.hooks import collect_all, collect_submodules
 # Collect all pynetdicom and pydicom data/submodules
 pynetdicom_datas, pynetdicom_binaries, pynetdicom_hiddenimports = collect_all('pynetdicom')
 pydicom_datas, pydicom_binaries, pydicom_hiddenimports = collect_all('pydicom')
+# GDCM decodes compressed pixel data for the anonymisation relay's blackout;
+# pydicom imports it lazily, so PyInstaller cannot find it on its own.
+try:
+    gdcm_datas, gdcm_binaries, gdcm_hiddenimports = collect_all('gdcm')
+except Exception:
+    gdcm_datas, gdcm_binaries, gdcm_hiddenimports = [], [], []
 
 all_datas = (
     pynetdicom_datas
     + pydicom_datas
+    + gdcm_datas
     + [('locales/*.json',       'locales')]
     + [('hl7_templates/*.hl7',  'hl7_templates')]
     + [('web/static/*',         'web/static')]
     + [('icon.png',             '.')]
     + [('icon.ico',             '.')]
 )
-all_binaries  = pynetdicom_binaries + pydicom_binaries
+all_binaries  = pynetdicom_binaries + pydicom_binaries + gdcm_binaries
 all_hidden    = (
     pynetdicom_hiddenimports
     + pydicom_hiddenimports
@@ -36,6 +43,8 @@ all_hidden    = (
     + collect_submodules('simple_websocket')
     + collect_submodules('pystray')
     + ['PIL', 'PIL.Image']
+    + gdcm_hiddenimports + ['gdcm', 'numpy']
+    + collect_submodules('dicom')
 )
 
 a = Analysis(
@@ -47,7 +56,8 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['matplotlib', 'numpy', 'scipy', 'cv2',
+    # numpy is needed: pixel previews and the relay's burned-in blackout.
+    excludes=['matplotlib', 'scipy', 'cv2',
               'pandas', 'IPython', 'jupyter',
               'tkinter', 'tkinter.ttk', 'tkinter.messagebox',
               'tkinter.filedialog', 'tkinter.scrolledtext'],

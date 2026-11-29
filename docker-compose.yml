@@ -11,6 +11,9 @@ services:
       # The port numbers must match what you configure in the Settings tab.
       #- "11112:11112"    # DICOM Storage SCP listener
       #- "2575:2575"      # HL7 MLLP listener
+      # Anonymisation relay: publish the port of every relay pipeline you
+      # create in the "Anonymisation Relay" tab, e.g.
+      #- "11120:11120"    # relay pipeline "Study X"
 
     volumes:
       - pacs_data:/data   # Stores config.json and log files

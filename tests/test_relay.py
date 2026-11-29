@@ -202,6 +202,23 @@ class TestPixels:
         assert out.pixel_array[:10].max() == 0
         assert out.pixel_array[20:].mean() > 150
 
+    def test_rle_compressed_16bit(self):
+        from pydicom.uid import RLELossless
+        ds = make_ds(rows=32, cols=32)
+        ds.BitsAllocated = 16
+        ds.BitsStored = 12
+        ds.HighBit = 11
+        img = np.full((32, 32), 3000, np.uint16)
+        img[31, 31] = 50                       # darkest value → fill value
+        ds.PixelData = img.tobytes()
+        ds.compress(RLELossless)
+        px.apply_blackout(ds, [(0, 0, 32, 4)])
+        out = roundtrip(ds)
+        assert out.file_meta.TransferSyntaxUID == ExplicitVRLittleEndian
+        assert out.pixel_array.dtype == np.uint16
+        assert (out.pixel_array[:4] == 50).all()
+        assert out.pixel_array[4:31].min() == 3000
+
     def test_video_cannot_be_cleaned(self):
         ds = make_ds(modality="US", sop=US_SOP)
         ds.file_meta.TransferSyntaxUID = "1.2.840.10008.1.2.4.102"   # MPEG-4 AVC
@@ -364,6 +381,8 @@ class TestKeyStore:
         assert r["added"] == 2 and r["existing"] == 1 and len(r["errors"]) == 1
         assert ks.get_pseudonym("p1", "PAT2") == "S-2"
         assert "PAT1;S-1" in ks.export_csv("p1")
+        ks.register("p1", "PAT9", "S-9", name="=HYPERLINK(1)")
+        assert "'=HYPERLINK(1)" in ks.export_csv("p1")
 
 
 # ── End-to-end over DICOM ────────────────────────────────────────────────────
@@ -611,3 +630,38 @@ class TestRelayApi:
         assert user.get(f"/api/relay/pipelines/{pid}/patients").status_code == 403
         assert user.get("/api/relay/lookup?q=Z1").json["patients"] == []
         assert admin_client.get("/api/relay/lookup?q=Z1").json["patients"]
+
+
+def test_render_frame_single_frame_colour(tmp_path):
+    """A single-frame RGB image (rows, cols, 3) must not be read as 300 frames."""
+    from web.routes.scp_routes import _render_frame
+    from PIL import Image
+    ds = make_ds(modality="US", sop=US_SOP, rows=30, cols=40, rgb=True)
+    p = str(tmp_path / "rgb.dcm")
+    save_dataset(ds, p)
+    buf, total, *_ = _render_frame(p, 0)
+    assert total == 1
+    assert Image.open(buf).size == (40, 30)
+
+
+def test_listener_retries_busy_port(tmp_path, monkeypatch):
+    """A pipeline whose port is taken starts listening once it is freed."""
+    import dicom.relay as relay_mod
+    from dicom.relay import RelayManager
+    monkeypatch.setattr(relay_mod, "_LISTEN_RETRY", 0.2)
+    port = _free_port()
+    blocker = socket.socket()
+    blocker.bind(("", port))
+    blocker.listen(1)
+    mgr = RelayManager()
+    mgr.configure(str(tmp_path / "relay"), lambda: {"remote_aes": []})
+    try:
+        p = mgr.upsert({"name": "Busy", "ae_title": "BUSY", "port": port})
+        rt = mgr.pipelines[p["id"]]
+        assert not rt.listening and rt.listen_error
+        blocker.close()
+        assert _wait(lambda: rt.listening, timeout=10)
+        assert rt.listen_error is None
+    finally:
+        blocker.close()
+        mgr.shutdown()

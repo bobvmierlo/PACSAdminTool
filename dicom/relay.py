@@ -61,6 +61,7 @@ QUARANTINE_STAGES = {
 }
 
 _SEND_BATCH = 200          # instances per association
+_LISTEN_RETRY = 10         # seconds between attempts to bind a busy port
 _MAX_SEND_ATTEMPTS = 5     # per instance, for refusals by the destination
 _AE_RE = re.compile(r"^[ -~]{1,16}$")
 
@@ -339,32 +340,50 @@ class RelayPipeline:
         return bool(self._listener and self._listener.running)
 
     def start(self) -> None:
-        from dicom.operations import SCPListener
         self._stop.clear()
+        targets = [(self._worker, "process"), (self._exporter, "export")]
         if self.cfg.get("enabled"):
-            self._listener = SCPListener(
-                ae_title=self.cfg["ae_title"], port=int(self.cfg["port"]),
-                storage_dir=self.incoming,
-                log_callback=lambda m: self.manager.log(self, m),
-                tls=self.manager.tls(),
-                allowed_calling_aes=self.cfg.get("allowed_calling_aes"),
-                allowed_hosts=self.cfg.get("allowed_hosts"),
-                store_handler=self._handle_store,
-                accept_storage_commitment=False)
-            try:
-                self._listener.start()
-                self.listen_error = None
-            except Exception as exc:
-                self.listen_error = str(exc)
-                self._listener = None
-                self.manager.log(self, f"Could not listen on port {self.cfg['port']}: {exc}",
-                                 "err")
+            if not self._try_listen():
+                # Port still held (e.g. by the previous process during a
+                # restart): keep retrying instead of leaving the relay deaf.
+                targets.append((self._listen_retry, "listen"))
         # Workers run even when disabled, so queued work is still delivered.
-        for target, name in ((self._worker, "process"), (self._exporter, "export")):
+        for target, name in targets:
             t = threading.Thread(target=target, daemon=True,
                                  name=f"relay-{self.id}-{name}")
             t.start()
             self._threads.append(t)
+
+    def _try_listen(self) -> bool:
+        from dicom.operations import SCPListener
+        listener = SCPListener(
+            ae_title=self.cfg["ae_title"], port=int(self.cfg["port"]),
+            storage_dir=self.incoming,
+            log_callback=lambda m: self.manager.log(self, m),
+            tls=self.manager.tls(),
+            allowed_calling_aes=self.cfg.get("allowed_calling_aes"),
+            allowed_hosts=self.cfg.get("allowed_hosts"),
+            store_handler=self._handle_store,
+            accept_storage_commitment=False)
+        try:
+            listener.start()
+        except Exception as exc:
+            first = self.listen_error is None
+            self.listen_error = str(exc)
+            if first:
+                self.manager.log(self, f"Could not listen on port {self.cfg['port']}: {exc} "
+                                       f"— retrying every {_LISTEN_RETRY}s", "err")
+            return False
+        self._listener = listener
+        if self.listen_error:
+            self.manager.log(self, f"Listening on port {self.cfg['port']} again", "ok")
+        self.listen_error = None
+        return True
+
+    def _listen_retry(self) -> None:
+        while not self._stop.wait(_LISTEN_RETRY):
+            if self._try_listen():
+                return
 
     def stop(self) -> None:
         self._stop.set()

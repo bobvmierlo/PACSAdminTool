@@ -86,6 +86,12 @@ def _clean(v) -> str:
     return str(v or "").strip()
 
 
+def _csv_safe(v) -> str:
+    """Neutralise spreadsheet formulas (values come from DICOM headers)."""
+    v = "" if v is None else str(v)
+    return "'" + v if v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
+
+
 class KeyStore:
     def __init__(self, path: str):
         self.path = path
@@ -283,7 +289,7 @@ class KeyStore:
         w = csv.writer(buf, delimiter=";")
         w.writerow(["original_id", "pseudo_id", "original_name", "birth_date", "source", "created"])
         for r in rows:
-            w.writerow([r[k] for k in r.keys()])
+            w.writerow([_csv_safe(r[k]) for k in r.keys()])
         return buf.getvalue()
 
     # ── studies ─────────────────────────────────────────────────────────────

@@ -202,13 +202,12 @@ def _render_frame(fpath: str, frame: int = 0):
 
     arr = ds.pixel_array.astype(float)
 
-    # Multi-frame (e.g. multi-frame CT in one file)
+    # Multi-frame (e.g. multi-frame CT in one file). A single-frame colour
+    # image is also 3-D — (rows, cols, samples) — so the frame count, not the
+    # number of dimensions, decides whether axis 0 is frames.
     total = 1
-    if arr.ndim == 3:
-        total = arr.shape[0]
-        frame = max(0, min(frame, total - 1))
-        arr   = arr[frame]
-    elif arr.ndim == 4:          # RGB multi-frame
+    n_frames = int(getattr(ds, "NumberOfFrames", 1) or 1)
+    if n_frames > 1 and arr.ndim in (3, 4):
         total = arr.shape[0]
         frame = max(0, min(frame, total - 1))
         arr   = arr[frame]
