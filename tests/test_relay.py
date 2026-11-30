@@ -606,10 +606,13 @@ class TestRelayApi:
 
         r = admin_client.post("/api/relay/pixel-rules", json={"text": "bad {"})
         assert r.status_code == 400
+        std = admin_client.get("/api/relay/pixel-rules").json
+        assert len(std["rules"]) == std["standard_total"] >= 50     # seeded file
         r = admin_client.post("/api/relay/pixel-rules/add", json={
             "name": "X", "condition": 'Modality.equals("US")', "regions": [[0, 0, 5, 5]]})
-        assert r.json["count"] == 1
-        assert "Modality" in admin_client.get("/api/relay/pixel-rules").json["site"]
+        assert r.json["count"] == std["standard_total"] + 1
+        rules = admin_client.get("/api/relay/pixel-rules").json["rules"]
+        assert rules[0]["name"] == "X" and rules[0]["category"] == "Site"   # added on top
 
         assert admin_client.delete(f"/api/relay/pipelines/{pid}").status_code == 200
         assert admin_client.get("/api/relay/pipelines").json["pipelines"] == []
@@ -864,7 +867,8 @@ class TestCtpImportApi:
         pl = admin_client.get("/api/relay/pipelines").json["pipelines"]
         assert len(pl) == 1 and pl[0]["enabled"] is False and pl[0]["name"] == "Study Long"
         assert admin_client.get("/api/relay/lookup?q=LONG-002").json["patients"][0]["original_id"] == "PAT002"
-        assert "Our echo" in admin_client.get("/api/relay/pixel-rules").json["site"]
+        rules = admin_client.get("/api/relay/pixel-rules").json["rules"]
+        assert rules[0]["name"] == "Our echo" and rules[0]["category"] == "CTP import"
 
 
 # ── Key list corrections ─────────────────────────────────────────────────────
@@ -958,3 +962,127 @@ class TestKeyListApi:
             assert rt.list_quarantine() == []
         finally:
             pacs.stop()
+
+
+# ── One editable rules file ──────────────────────────────────────────────────
+
+class TestRulesFile:
+    def test_metadata_roundtrip_and_disabled(self):
+        text = ("## category: US\n## disabled\n## note: checked 2026 (by Bob)\n"
+                "My echo\n  { Modality.equals(\"US\") }\n  (0,0,10,10)\n")
+        sig = px.parse_script(text)[0]
+        assert (sig.name, sig.category, sig.enabled) == ("My echo", "US", False)
+        assert px.find_signature(make_ds(modality="US"), [sig], use_builtin=False) is None
+        again = px.parse_script(px.serialize_rules([sig]))[0]
+        assert (again.category, again.enabled, again.note) == ("US", False, "checked 2026 [by Bob]")
+
+    def test_builtin_names_are_unique_and_categorised(self):
+        sigs = px.builtin_signatures()
+        assert len({s.name for s in sigs}) == len(sigs)
+        assert {"CT", "US", "NM"} <= {s.category for s in sigs}
+        round_trip = px.parse_script(px.serialize_rules(sigs))
+        assert [(s.name, s.key) for s in round_trip] == [(s.name, s.key) for s in sigs]
+
+    def test_rule_from_dict_validation(self):
+        ok = px.rule_from_dict({"name": "A", "condition": 'Rows.equals("1")',
+                                "regions": [[-5, 0, 5, 5]]})
+        assert ok.regions == [(-5, 0, 5, 5)]
+        for bad in ({"condition": 'Rows.equals("1")', "regions": [[0, 0, 1, 1]]},
+                    {"name": "A", "condition": "Rows.equals(", "regions": [[0, 0, 1, 1]]},
+                    {"name": "A", "condition": 'Rows.equals("1")', "regions": []},
+                    {"name": "A", "condition": 'Rows.equals("1")', "regions": [[0, 0, 0, 1]]}):
+            with pytest.raises(ValueError):
+                px.rule_from_dict(bad)
+
+    def test_migration_keeps_own_rules_on_top(self, tmp_path):
+        from dicom.relay import RelayManager
+        base = tmp_path / "relay"
+        base.mkdir()
+        (base / "pixel_rules.script").write_text(
+            "Old site rule\n{ Modality.equals(\"US\") }\n(0,0,9,9)\n", encoding="utf-8")
+        mgr = RelayManager()
+        mgr.configure(str(base), lambda: {})
+        try:
+            rules = mgr.site_signatures()
+            assert rules[0].name == "Old site rule" and rules[0].category == "Site"
+            assert len(rules) == 1 + len(px.builtin_signatures())
+            # Second start: no second migration, hand edits are kept.
+            mgr.save_rules(rules[:2])
+            mgr.shutdown()
+            mgr.configure(str(base), lambda: {})
+            assert len(mgr.site_signatures()) == 2
+            assert mgr.restore_builtin("missing") == len(px.builtin_signatures()) - 1
+            assert len(mgr.site_signatures()) == len(px.builtin_signatures()) + 1
+            assert mgr.restore_builtin("reset") == len(px.builtin_signatures())
+            assert mgr.site_signatures()[0].name != "Old site rule"
+        finally:
+            mgr.shutdown()
+
+    def test_broken_old_file_is_backed_up(self, tmp_path):
+        from dicom.relay import RelayManager
+        base = tmp_path / "relay"
+        base.mkdir()
+        (base / "pixel_rules.script").write_text("broken {", encoding="utf-8")
+        mgr = RelayManager()
+        mgr.configure(str(base), lambda: {})
+        try:
+            assert (base / "pixel_rules.script.bak").read_text() == "broken {"
+            assert len(mgr.site_signatures()) == len(px.builtin_signatures())
+        finally:
+            mgr.shutdown()
+
+
+class TestRulesApi:
+    def test_edit_disable_reorder_import_export(self, admin_client):
+        data = admin_client.get("/api/relay/pixel-rules").json
+        rules = data["rules"]
+        assert data["standard_missing"] == 0 and all(r["standard"] for r in rules)
+        assert data["path"].endswith("pixel_rules.script")
+        # Edit a standard rule: it stays, but is no longer marked as standard
+        rules[0]["regions"] = [[0, 0, 512, 250]]
+        rules[1]["enabled"] = False
+        rules.insert(0, {"name": "Top", "category": "Site", "condition": 'Modality.equals("US")',
+                         "regions": [[0, 0, 5, 5]], "enabled": True, "note": "mine"})
+        r = admin_client.post("/api/relay/pixel-rules", json={"rules": rules})
+        assert r.status_code == 200, r.json
+        data = admin_client.get("/api/relay/pixel-rules").json
+        assert data["rules"][0]["name"] == "Top" and data["rules"][0]["note"] == "mine"
+        assert data["rules"][1]["standard"] is False and data["rules"][2]["enabled"] is False
+        assert data["standard_missing"] == 1
+        # Invalid rule: nothing saved, the error names the rule
+        bad = data["rules"] + [{"name": "Broken", "condition": "Rows.equals(", "regions": [[0, 0, 1, 1]]}]
+        r = admin_client.post("/api/relay/pixel-rules", json={"rules": bad})
+        assert r.status_code == 400 and "Broken" in r.json["error"]
+        assert r.json["index"] == len(bad) - 1
+        assert admin_client.post("/api/relay/pixel-rules/validate",
+                                 json={"condition": "Rows.equals("}).json["ok"] is False
+        assert admin_client.post("/api/relay/pixel-rules/validate",
+                                 json={"condition": 'Rows.equals("1")'}).json["ok"] is True
+        # Restore the missing standard rule
+        assert admin_client.post("/api/relay/pixel-rules/restore",
+                                 json={"mode": "missing"}).json["added"] == 1
+        # Export → import (merge) adds nothing new; a new file adds on top
+        exported = admin_client.get("/api/relay/pixel-rules/export").data
+        assert b"## category: Site" in exported
+        r = admin_client.post("/api/relay/pixel-rules/import", content_type="multipart/form-data",
+                              data={"file": (io.BytesIO(exported), "rules.script"), "mode": "merge"})
+        assert r.json["added"] == 0
+        r = admin_client.post("/api/relay/pixel-rules/import", content_type="multipart/form-data",
+                              data={"file": (io.BytesIO(b'Other\n{ Rows.equals("7") }\n(1,1,1,1)\n'),
+                                             "x.script"), "mode": "merge"})
+        assert r.json["added"] == 1
+        assert admin_client.get("/api/relay/pixel-rules").json["rules"][0]["name"] == "Other"
+
+    def test_test_file_reports_matching_rule(self, admin_client):
+        ds = make_ds(modality="US", sop=US_SOP, rows=480, cols=640, rgb=True,
+                     manufacturer="Philips Medical Systems", model="iU22")
+        buf = io.BytesIO()
+        save_dataset(ds, buf)
+        r = admin_client.post("/api/relay/pixel-rules/test", content_type="multipart/form-data",
+                              data={"file": (io.BytesIO(buf.getvalue()), "us.dcm"),
+                                    "condition": 'Modality.equals("US") * Rows.equals("480")'})
+        assert r.json["condition_matches"] is True
+        sig = r.json["signature"]
+        assert "IU22" in sig["name"] and sig["regions"] == [[0, 0, 640, 47]]
+        rules = admin_client.get("/api/relay/pixel-rules").json["rules"]
+        assert rules[sig["index"]]["name"] == sig["name"]

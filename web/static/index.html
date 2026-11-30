@@ -241,7 +241,37 @@
     .relay-table tr:hover td { cursor: default; }
     .relay-dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:5px; vertical-align:middle; }
     [data-theme="dark"] .relay-h4 { color: #cbd5e1; }
-    [data-theme="dark"] #relay-builtin-text { background: #111827; color: #cbd5e1; }
+    [data-theme="dark"] #relay-rules-text-area { background: #111827; color: #cbd5e1; }
+    .relay-menu > summary::-webkit-details-marker { display: none; }
+    .relay-menu-items { position: absolute; right: 0; top: 100%; z-index: 20; background: #fff; border: 1px solid #e0e0e0;
+                        border-radius: 4px; box-shadow: 0 4px 16px rgba(0,0,0,.12); padding: 6px; display: flex;
+                        flex-direction: column; gap: 4px; min-width: 300px; }
+    .relay-menu-items .btn { text-align: left; }
+    [data-theme="dark"] .relay-menu-items { background: #1a1f2e; border-color: #2d3448; }
+    .relay-help { font-size: 13px; line-height: 1.5; background: #f8fafc; border: 1px solid #e5e7eb; border-radius: 4px; padding: 10px 14px; margin-top: 6px; }
+    .relay-help h5 { font-size: 13px; margin: 12px 0 4px; }
+    .relay-help h5:first-child { margin-top: 0; }
+    .relay-help p { margin: 0 0 6px; }
+    .relay-help ol, .relay-help ul { margin: 0 0 6px; padding-left: 22px; }
+    .relay-help li { margin: 2px 0; }
+    .relay-help td:first-child { white-space: nowrap; width: 1%; }
+    .relay-help code, .relay-help pre { font-size: 12px; background: #eef2f7; border-radius: 3px; padding: 1px 4px; }
+    .relay-help pre { padding: 6px 8px; white-space: pre-wrap; }
+    .relay-help table { border-collapse: collapse; font-size: 12px; }
+    .relay-help td { padding: 2px 8px; border-bottom: 1px solid #e5e7eb; max-width: none; white-space: normal; }
+    [data-theme="dark"] .relay-help { background: #111827; border-color: #2d3448; }
+    [data-theme="dark"] .relay-help code, [data-theme="dark"] .relay-help pre { background: #1f2937; }
+    .relay-badge { display: inline-block; font-size: 10px; padding: 1px 6px; border-radius: 8px; background: #eef2f7; color: #475569; margin-left: 4px; vertical-align: middle; }
+    .relay-badge.std { background: #e0f2fe; color: #0369a1; }
+    .relay-badge.off { background: #f3f4f6; color: #9ca3af; }
+    tr.relay-rule-off td { opacity: .55; }
+    tr.relay-rule-hit td { background: #fef9c3; }
+    [data-theme="dark"] tr.relay-rule-hit td { background: #3f3a12; }
+    [data-theme="dark"] .relay-badge { background: #252a3d; color: #cbd5e1; }
+    [data-theme="dark"] .relay-badge.std { background: #0c3a5a; color: #7dd3fc; }
+    .relay-cond { font-family: monospace; font-size: 11px; color: #374151; }
+    [data-theme="dark"] .relay-cond { color: #cbd5e1; }
+    .relay-iconbtn { font-size: 12px; padding: 2px 8px; }
     .modal {
       background: #fff;
       border-radius: 4px;
@@ -2116,20 +2146,34 @@
       <div id="relay-reg-pager" style="display:flex; gap:6px; align-items:center; margin-top:6px; font-size:12px; color:#888"></div>
     </div>
 
-    <div class="card">
+    <div class="card" id="relay-rules-card">
       <h3 data-i18n="relay.rules">Pixel blackout rules</h3>
-      <p style="font-size:12px; color:#888; margin:0 0 8px" data-i18n-html="relay.rules_note">Site rules are checked before the built-in library (RSNA CTP burned-in annotation library). Format: a name line, <code>{ condition }</code>, then one or more <code>(left,top,width,height)</code> regions in pixels. CTP DicomPixelAnonymizer scripts can be pasted as they are.</p>
-      <textarea id="relay-rules-text" spellcheck="false" style="width:100%; min-height:180px; font-family:monospace; font-size:12px; box-sizing:border-box"></textarea>
-      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:8px">
-        <button class="btn primary relay-admin" onclick="relaySaveRules()" data-i18n="relay.save_rules">Save rules</button>
+      <p style="font-size:12px; color:#555; margin:0 0 6px" data-i18n="relay.rules_intro">Rules are checked from top to bottom: the first enabled rule whose condition matches an image decides which regions are blacked out. Put specific rules above general ones.</p>
+      <div id="relay-rules-file" style="font-size:12px; color:#888; margin-bottom:8px"></div>
+      <div class="relay-inline" style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:8px">
+        <input id="relay-rules-search" style="width:220px" data-i18n-placeholder="relay.rules_search" placeholder="Search name or condition…" oninput="relayRenderRules()">
+        <select id="relay-rules-cat" style="width:auto" onchange="relayRenderRules()"></select>
+        <button class="btn primary relay-admin" onclick="relayRuleEdit(null)" data-i18n="relay.rule_new">+ New rule</button>
         <input type="file" id="relay-test-file" style="display:none" onchange="relayTestFile(this)">
         <button class="btn" onclick="document.getElementById('relay-test-file').click()" data-i18n="relay.test_file">Test a DICOM file…</button>
+        <details class="relay-menu relay-admin" style="position:relative">
+          <summary class="btn" style="list-style:none" data-i18n="relay.more">More ▾</summary>
+          <div class="relay-menu-items">
+            <button class="btn" id="relay-rules-restore-missing" onclick="relayRulesRestore('missing')"></button>
+            <button class="btn" onclick="relayRulesRestore('reset')" data-i18n="relay.rules_reset">Reset everything to the standard rules…</button>
+            <button class="btn" onclick="window.location='/api/relay/pixel-rules/export'" data-i18n="relay.rules_export">Download rules file</button>
+            <input type="file" id="relay-rules-import-file" accept=".script,.txt" style="display:none" onchange="relayRulesImport(this)">
+            <button class="btn" onclick="document.getElementById('relay-rules-import-file').click()" data-i18n="relay.rules_import">Import CTP pixel script…</button>
+            <button class="btn" onclick="relayRulesTextOpen()" data-i18n="relay.rules_text">Edit as text (advanced)…</button>
+          </div>
+        </details>
         <span id="relay-rules-status" style="font-size:12px; color:#888"></span>
       </div>
-      <details style="margin-top:10px">
-        <summary style="cursor:pointer; font-size:12px; color:#555"><span data-i18n="relay.builtin">Built-in library</span> (<span id="relay-builtin-count">0</span>)</summary>
-        <pre id="relay-builtin-text" style="max-height:300px; overflow:auto; font-size:11px; background:#f8f8f8; padding:8px; border-radius:3px"></pre>
+      <details id="relay-rules-help" style="margin-bottom:8px">
+        <summary style="cursor:pointer; font-size:13px; font-weight:600; color:#2b6cb0" data-i18n="relay.rules_help_title">How do blackout rules work? (explanation and examples)</summary>
+        <div class="relay-help" data-i18n-html="relay.rules_help_html"></div>
       </details>
+      <div id="relay-rules-table" style="overflow-x:auto; max-height:560px; overflow-y:auto"></div>
     </div>
 
     <div class="card relay-admin">
@@ -2244,8 +2288,7 @@
 
         <h4 class="relay-h4" data-i18n="relay.sec_pixel">Burned-in patient data</h4>
         <div style="display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:6px; font-size:13px">
-          <label><input type="checkbox" id="re-px-enabled"> <span data-i18n="relay.px_enabled">Black out known regions (site rules + built-in library)</span></label>
-          <label><input type="checkbox" id="re-px-builtin"> <span data-i18n="relay.px_builtin">Use the built-in library (RSNA CTP)</span></label>
+          <label><input type="checkbox" id="re-px-enabled"> <span data-i18n="relay.px_enabled">Black out known regions (pixel blackout rules)</span></label>
         </div>
         <div class="field" style="margin-top:8px; max-width:520px"><label data-i18n="relay.px_unmatched">Likely burned-in text (US, screen captures, dose screens) but no rule matches</label>
           <select id="re-px-unmatched">
@@ -2319,6 +2362,72 @@
     </div>
   </div>
 
+  <!-- ── Relay: blackout rule editor ───────────────────────────────── -->
+  <div class="modal-backdrop" id="relay-rule-modal" onclick="if(event.target===this)relayRuleClose()">
+    <div class="modal" style="width:min(98vw,900px); max-height:94vh">
+      <div class="modal-header">
+        <span id="relay-rule-title" data-i18n="relay.rule_edit_title">Blackout rule</span>
+        <button class="modal-close" onclick="relayRuleClose()" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body" style="overflow-y:auto">
+        <div class="field-grid">
+          <div class="field"><label data-i18n="relay.rule_name">Rule name</label><input id="rr-name" maxlength="120"></div>
+          <div class="field"><label data-i18n="relay.rule_category">Category</label><input id="rr-category" maxlength="60" list="rr-categories"><datalist id="rr-categories"></datalist></div>
+          <div class="field"><label>&nbsp;</label><label style="display:flex; gap:6px; align-items:center"><input type="checkbox" id="rr-enabled" style="width:auto"> <span data-i18n="relay.rule_enabled">Rule is active</span></label></div>
+        </div>
+        <div class="field"><label data-i18n="relay.rule_note">Note (optional, e.g. where the layout was checked)</label><input id="rr-note" maxlength="500"></div>
+
+        <h4 class="relay-h4" data-i18n="relay.rule_when">Applies to images where…</h4>
+        <div style="display:flex; gap:6px; margin-bottom:6px">
+          <button class="btn" id="rr-mode-builder" onclick="relayRuleMode('builder')" data-i18n="relay.rule_mode_builder">Simple</button>
+          <button class="btn" id="rr-mode-text" onclick="relayRuleMode('text')" data-i18n="relay.rule_mode_text">Text (CTP syntax)</button>
+        </div>
+        <div id="rr-builder">
+          <div id="rr-builder-rows"></div>
+          <button class="btn" style="font-size:12px; margin-top:4px" onclick="relayRuleAddTerm()" data-i18n="relay.rule_add_term">+ condition</button>
+          <p style="font-size:11px; color:#888; margin:4px 0 0" data-i18n="relay.rule_builder_hint">All conditions must match (AND). For OR, NOT or brackets use the text mode.</p>
+        </div>
+        <textarea id="rr-condition" spellcheck="false" style="display:none; width:100%; min-height:90px; font-family:monospace; font-size:12px; box-sizing:border-box" oninput="relayRuleValidateSoon()"></textarea>
+        <div id="rr-cond-status" style="font-size:12px; margin-top:4px"></div>
+
+        <h4 class="relay-h4" data-i18n="relay.rule_regions">Regions to black out (pixels)</h4>
+        <div id="rr-regions"></div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:4px">
+          <button class="btn" style="font-size:12px" onclick="relayRuleAddRegion()" data-i18n="relay.rule_add_region">+ region</button>
+          <input type="file" id="rr-sample-file" style="display:none" onchange="relayRuleDrawOnSample(this)">
+          <button class="btn" style="font-size:12px" onclick="document.getElementById('rr-sample-file').click()" data-i18n="relay.rule_draw_sample">Draw on a sample image…</button>
+        </div>
+        <p style="font-size:11px; color:#888; margin:4px 0 0" data-i18n="relay.rule_regions_hint">Left and top are measured from the top-left corner. A negative left or top counts from the right or bottom edge. Regions are clipped to the image and applied to every frame.</p>
+        <div id="rr-sample-result" style="font-size:12px; margin-top:6px"></div>
+        <div id="rr-error" style="color:#dc2626; font-size:13px; margin-top:6px"></div>
+      </div>
+      <div style="padding:12px 18px; border-top:1px solid #e0e0e0; display:flex; gap:8px; justify-content:flex-end">
+        <button class="btn danger" id="rr-delete" onclick="relayRuleDelete()" style="margin-right:auto" data-i18n="relay.delete">Delete</button>
+        <button class="btn" onclick="relayRuleClose()" data-i18n="common.cancel">Cancel</button>
+        <button class="btn primary relay-admin" id="rr-save" onclick="relayRuleSave()" data-i18n="common.save">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Relay: rules file as text (advanced) ──────────────────────── -->
+  <div class="modal-backdrop" id="relay-rules-text-modal" onclick="if(event.target===this)relayRulesTextClose()">
+    <div class="modal" style="width:min(98vw,1100px); max-height:94vh">
+      <div class="modal-header">
+        <span data-i18n="relay.rules_text">Edit as text (advanced)…</span>
+        <button class="modal-close" onclick="relayRulesTextClose()" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body" style="overflow:hidden">
+        <p style="font-size:12px; color:#555; margin:0" data-i18n-html="relay.rules_text_note">The complete rules file in RSNA CTP format. Lines starting with <code>##</code> set the category, <code>disabled</code> or a note for the rule below them. The file is checked before it is saved.</p>
+        <textarea id="relay-rules-text-area" spellcheck="false" style="flex:1; min-height:55vh; width:100%; font-family:monospace; font-size:12px; box-sizing:border-box"></textarea>
+        <div id="relay-rules-text-error" style="color:#dc2626; font-size:13px"></div>
+      </div>
+      <div style="padding:12px 18px; border-top:1px solid #e0e0e0; display:flex; gap:8px; justify-content:flex-end">
+        <button class="btn" onclick="relayRulesTextClose()" data-i18n="common.cancel">Cancel</button>
+        <button class="btn primary relay-admin" onclick="relayRulesTextSave()" data-i18n="common.save">Save</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ── Relay blackout rule drawing tool ──────────────────────────── -->
   <div class="modal-backdrop" id="relay-draw-modal" onclick="if(event.target===this)relayCloseDraw()">
     <div class="modal" style="width:min(98vw,1300px); max-height:94vh">
@@ -2348,6 +2457,9 @@
           <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px">
             <button class="btn primary relay-admin" onclick="relayDrawSave(false)" data-i18n="relay.save_rule">Save rule</button>
             <button class="btn success relay-admin" id="relay-draw-save-release" onclick="relayDrawSave(true)" data-i18n="relay.save_rule_release">Save rule &amp; release</button>
+          </div>
+          <div id="relay-draw-pick-actions" style="display:none">
+            <button class="btn primary" onclick="relayDrawUseRegions()" data-i18n="relay.draw_use">Use these regions</button>
           </div>
           <div id="relay-draw-q-actions" style="display:flex; gap:6px; flex-wrap:wrap; border-top:1px solid #e5e7eb; padding-top:8px">
             <button class="btn" onclick="relayReleaseCurrent(false)" data-i18n="relay.release">Release (re-check)</button>

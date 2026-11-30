@@ -496,7 +496,7 @@ def _translate_anonymizer(text: str, lookup: dict | None, defaults: dict,
 
 
 def analyse_bundle(files: dict[str, bytes], *, remote_aes: list[dict],
-                   defaults: dict) -> dict:
+                   defaults: dict, existing_signatures: list | None = None) -> dict:
     """Translate every CTP pipeline in *files* into a relay pipeline proposal."""
     from dicom.deid import ps315
     from dicom.deid.conditions import ConditionError, parse_condition, strip_comments
@@ -517,7 +517,10 @@ def analyse_bundle(files: dict[str, bytes], *, remote_aes: list[dict],
     ps315_actions = {int(t, 16): _resolve(b) for t, _n, b, _o in ps315.PROFILE
                      if re.fullmatch(r"[0-9A-F]{8}", t)}
 
-    builtin_keys = {(s.condition.source, tuple(s.regions)) for s in builtin_signatures()}
+    # Rules already in the rules file (by default: the standard library) are
+    # not added a second time.
+    known = existing_signatures if existing_signatures is not None else builtin_signatures()
+    builtin_keys = {s.key for s in known}
     pixel_new_sigs: list = []
     pixel_seen: set = set()
     global_notes: list[dict] = []
@@ -617,16 +620,15 @@ def analyse_bundle(files: dict[str, bytes], *, remote_aes: list[dict],
                 except ScriptError as exc:
                     note("err", f"Pixel anonymizer script {path}: {exc}; not imported.")
                     continue
-                new = [s for s in sigs if (s.condition.source, tuple(s.regions))
-                       not in builtin_keys]
+                new = [s for s in sigs if s.key not in builtin_keys]
                 for sig in new:
-                    key = (sig.condition.source, tuple(sig.regions))
+                    key = sig.key
                     if key not in pixel_seen:
                         pixel_seen.add(key)
                         pixel_new_sigs.append(sig)
                 note("ok", f"Pixel blackout: {len(sigs)} signature(s) in {path}, "
-                           f"{len(new)} not in the built-in library (added as site rules, "
-                           "which apply to all pipelines).")
+                           f"{len(new)} not yet in the blackout rules (added at the top of the "
+                           "rules, which apply to all pipelines).")
                 p["pixel"] = {**p["pixel"], "enabled": True}
             elif short == "DicomAnonymizer":
                 if stage.get("dicomScript"):

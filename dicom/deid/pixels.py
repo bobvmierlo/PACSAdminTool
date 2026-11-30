@@ -18,7 +18,8 @@ from dataclasses import dataclass, field
 from .conditions import ConditionError, parse_condition
 
 __all__ = [
-    "Signature", "ScriptError", "parse_script", "builtin_signatures",
+    "Signature", "ScriptError", "parse_script", "builtin_signatures", "serialize_rules",
+    "rule_from_dict", "RULES_HEADER",
     "find_signature", "assess_risk", "apply_blackout", "PixelCleanError",
     "suggest_condition",
 ]
@@ -44,19 +45,42 @@ class Signature:
     regions: list                # [(left, top, width, height), ...]
     source: str = "builtin"      # "builtin" or "site"
     line: int = 0
+    category: str = ""
+    enabled: bool = True
+    note: str = ""
+
+    @property
+    def key(self) -> tuple:
+        """Identity of a rule's behaviour (condition + regions)."""
+        return (self.condition.source, tuple(tuple(r) for r in self.regions))
 
     def to_dict(self) -> dict:
         return {"name": self.name, "condition": self.condition.source,
                 "regions": [list(r) for r in self.regions],
-                "source": self.source, "line": self.line}
+                "source": self.source, "line": self.line, "category": self.category,
+                "enabled": self.enabled, "note": self.note}
 
 
 # CTP: a negative left/top is measured from the right/bottom edge.
 _REGION_RE = re.compile(r"\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)")
+_RULER = set("*-=_ ")
 
 
 def parse_script(text: str, source: str = "site") -> list[Signature]:
     """Parse a CTP DicomPixelAnonymizer script into signatures.
+
+    Free text is a comment. Names and categories are taken from it the way
+    the CTP library is laid out: a line between two ruler lines (``*****``)
+    is a category heading, an unindented line a vendor, an indented line a
+    label for the signatures below it. Lines starting with ``##`` carry this
+    tool's metadata for the next signature (CTP ignores them as comments)::
+
+        ## category: US
+        ## disabled
+        ## note: free text
+        Philips iU22 480 lines
+          { ManufacturerModelName.containsIgnoreCase("iU22") * Rows.equals("480") }
+          (0,0,640,47)
 
     Raises ScriptError for an unbalanced brace, an invalid condition or a
     signature without regions.
@@ -64,17 +88,38 @@ def parse_script(text: str, source: str = "site") -> list[Signature]:
     text = text or ""
     sigs: list[Signature] = []
     pos = 0
-    last_comment = ""
+    category = vendor = label = ""
+    in_heading = False
     while True:
         start = text.find("{", pos)
         if start < 0:
             break
-        # The line before the brace (ignoring rulers) names the signature.
-        preceding = text[pos:start]
-        for raw in preceding.splitlines():
+        meta: dict = {}
+        for raw in text[pos:start].splitlines():
             line = raw.strip()
-            if line and not set(line) <= set("*-=_ "):
-                last_comment = line
+            if not line:
+                continue
+            if set(line) <= _RULER:
+                in_heading = not in_heading
+                continue
+            if in_heading:
+                category, vendor, label = line, "", ""
+                continue
+            if line.startswith("##"):
+                body = line[2:].strip()
+                k, _, v = body.partition(":")
+                k = k.strip().lower()
+                if k in ("category", "note", "name"):
+                    meta[k] = v.strip()
+                elif k == "disabled":
+                    meta["disabled"] = True
+                elif k == "enabled":
+                    meta["disabled"] = False
+                continue
+            if raw[:1] in (" ", "\t"):
+                label = line
+            else:
+                vendor, label = line, ""
         line_no = text.count("\n", 0, start) + 1
         end = text.find("}", start)
         if end < 0:
@@ -97,30 +142,166 @@ def parse_script(text: str, source: str = "site") -> list[Signature]:
             p = m.end()
         if not regions:
             raise ScriptError(line_no, "signature has no (left,top,width,height) regions")
-        sigs.append(Signature(last_comment or f"Signature at line {line_no}",
-                              condition, regions, source, line_no))
+        note = meta.get("note", "")
+        if label and vendor and vendor.lower() not in label.lower():
+            name = f"{vendor} {label}"
+        else:
+            name = label or vendor
+        name = " ".join(name.split())
+        if len(name) > 80:                       # CTP labels can be long sentences
+            note = note or name
+            name = name[:77].rstrip() + "…"
+        name = " ".join(meta.get("name", "").split()) or name or f"Signature at line {line_no}"
+        sigs.append(Signature(name, condition, regions, source, line_no,
+                              category=meta.get("category", category),
+                              enabled=not meta.get("disabled", False), note=note))
         pos = p
     return sigs
+
+
+RULES_HEADER = """\
+# Pixel blackout rules - PACS Admin Tool anonymisation relay
+#
+# The first enabled rule whose condition matches an image decides which
+# regions are blacked out, so put specific rules above general ones.
+# Format: RSNA CTP DicomPixelAnonymizer script. Lines starting with ## hold
+# extra settings for the rule below them - category, disabled, note - and
+# are plain comments for CTP.
+#
+# Edit these rules in the web interface: Anonymisation Relay, Pixel
+# blackout rules. Changes made to this file by hand are picked up as well.
+#
+# The standard rules come from the RSNA Clinical Trial Processor burned-in
+# annotation library, compiled by John Perry and the CTP community.
+
+"""
+
+
+def _clean_text(v: str, limit: int = 200) -> str:
+    """Comment text must not contain braces/parentheses or line breaks."""
+    v = re.sub(r"[{}]", "", str(v or ""))
+    v = v.replace("(", "[").replace(")", "]")
+    return " ".join(v.split())[:limit]
+
+
+def serialize_rules(sigs: list[Signature]) -> str:
+    out = [RULES_HEADER]
+    for sig in sigs:
+        if sig.category:
+            out.append(f"## category: {_clean_text(sig.category, 60)}\n")
+        if not sig.enabled:
+            out.append("## disabled\n")
+        if sig.note:
+            out.append(f"## note: {_clean_text(sig.note, 500)}\n")
+        name = _clean_text(sig.name, 120).lstrip("#*-=_ ") or "Rule"
+        out.append(f"{name}\n  {{ {sig.condition.source} }}\n  "
+                   + " ".join(f"({l},{t},{w},{h})" for l, t, w, h in sig.regions) + "\n\n")
+    return "".join(out)
+
+
+def rule_from_dict(d: dict, source: str = "site") -> Signature:
+    """Build and validate a rule from the web UI's representation."""
+    name = " ".join(str(d.get("name") or "").split())
+    if not name:
+        raise ValueError("a rule needs a name")
+    cond_src = " ".join(str(d.get("condition") or "").split())
+    if not cond_src:
+        raise ValueError("a rule needs a condition")
+    if "{" in cond_src or "}" in cond_src:
+        raise ValueError("a condition cannot contain { or }")
+    try:
+        condition = parse_condition(cond_src)
+    except ConditionError as exc:
+        raise ValueError(f"condition: {exc}")
+    regions = []
+    for r in d.get("regions") or []:
+        try:
+            l, t, w, h = (int(v) for v in r)
+        except (TypeError, ValueError):
+            raise ValueError("a region is four whole numbers: left, top, width, height")
+        if w <= 0 or h <= 0:
+            raise ValueError("region width and height must be larger than 0")
+        regions.append((l, t, w, h))
+    if not regions:
+        raise ValueError("a rule needs at least one region")
+    return Signature(name[:120], condition, regions, source,
+                     category=" ".join(str(d.get("category") or "").split())[:60],
+                     enabled=bool(d.get("enabled", True)),
+                     note=" ".join(str(d.get("note") or "").split())[:500])
 
 
 _BUILTIN_CACHE: list[Signature] | None = None
 
 
 def builtin_signatures() -> list[Signature]:
+    """The RSNA CTP library as shipped (the default content of the rules file)."""
     global _BUILTIN_CACHE
     if _BUILTIN_CACHE is None:
         from .pixel_library import CTP_PIXEL_SCRIPT
-        _BUILTIN_CACHE = parse_script(CTP_PIXEL_SCRIPT, source="builtin")
+        sigs = parse_script(CTP_PIXEL_SCRIPT, source="builtin")
+        _disambiguate(sigs)
+        _BUILTIN_CACHE = sigs
     return _BUILTIN_CACHE
 
 
-def find_signature(ds, site_signatures: list[Signature] | None = None,
+def _condition_hint(src: str) -> str:
+    """Short description of what a condition targets (model, size, …)."""
+    def val(pattern):
+        m = re.search(pattern + r'\.\w+\s*\(\s*"([^"]*)"', src)
+        return m.group(1) if m else ""
+    parts = []
+    model = val(r"ManufacturerModelName") or val(r"\[0008,1090\]")
+    if model:
+        parts.append(model)
+    for kw in ("SeriesDescription", "ImageType", "CodeMeaning", "CommentsOnRadiationDose",
+               r"\[0018,1030\]"):
+        v = val(kw)
+        if v:
+            parts.append(v)
+    rows, cols = val(r"Rows") or val(r"\[0028,0010\]"), val(r"Columns") or val(r"\[0028,0011\]")
+    if rows and cols:
+        parts.append(f"{cols}x{rows}")
+    elif rows:
+        parts.append(f"{rows} rows")
+    elif cols:
+        parts.append(f"{cols} columns")
+    return ", ".join(parts)
+
+
+def _disambiguate(sigs: list[Signature]) -> None:
+    """Give rules that share a name a distinguishing suffix."""
+    from collections import Counter
+    counts = Counter(s.name for s in sigs)
+    seen: Counter = Counter()
+    for s in sigs:
+        if counts[s.name] < 2:
+            continue
+        hint = _condition_hint(s.condition.source)
+        base = s.name
+        s.name = f"{base} - {hint}" if hint and hint.lower() not in base.lower() else base
+        seen[s.name] += 1
+    again = Counter(s.name for s in sigs)
+    n: Counter = Counter()
+    for s in sigs:
+        if again[s.name] > 1:
+            n[s.name] += 1
+            s.name = f"{s.name} #{n[s.name]}"
+
+
+def find_signature(ds, signatures: list[Signature] | None = None,
                    use_builtin: bool = True) -> Signature | None:
-    """Return the first signature matching *ds* (site rules first)."""
-    candidates = list(site_signatures or [])
+    """Return the first enabled signature matching *ds*.
+
+    *signatures* are checked in order; with *use_builtin* the shipped CTP
+    library is appended (the relay passes its rules file, which already
+    contains it, with use_builtin=False).
+    """
+    candidates = list(signatures or [])
     if use_builtin:
         candidates += builtin_signatures()
     for sig in candidates:
+        if not sig.enabled:
+            continue
         try:
             if sig.condition.matches(ds):
                 return sig
