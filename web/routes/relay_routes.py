@@ -498,6 +498,33 @@ def relay_quarantine_delete(pid, qid):
 
 
 # ── Blackout rules ───────────────────────────────────────────────────────────
+#
+# One rules file (relay/pixel_rules.script) holds the standard RSNA CTP rules
+# and the site's own rules, in the order they are checked.
+
+def _rules_payload() -> dict:
+    from dicom.deid.pixels import builtin_signatures
+    m = _mgr()
+    rules = m.site_signatures()
+    builtin = {s.key: s for s in builtin_signatures()}
+    keys = {s.key for s in rules}
+    out = []
+    for i, sig in enumerate(rules):
+        d = sig.to_dict()
+        d["index"] = i
+        d["standard"] = sig.key in builtin
+        out.append(d)
+    try:
+        mtime = os.path.getmtime(m.rules_path)
+    except OSError:
+        mtime = None
+    return {"rules": out, "path": m.rules_path, "modified": mtime,
+            "standard_total": len(builtin),
+            "standard_missing": sum(1 for k in builtin if k not in keys),
+            "standard_missing_names": [s.name for k, s in builtin.items() if k not in keys],
+            "categories": sorted({s.category for s in rules if s.category}
+                                 | {s.category for s in builtin.values() if s.category})}
+
 
 @bp.route("/api/relay/pixel-rules", methods=["GET"])
 @require_login
@@ -505,71 +532,150 @@ def relay_rules_get():
     err = _ready()
     if err:
         return err
-    from dicom.deid.pixel_library import CTP_PIXEL_SCRIPT
-    from dicom.deid.pixels import builtin_signatures
-    m = _mgr()
-    return jsonify({"ok": True, "site": m.site_rules_text(),
-                    "site_signatures": [s.to_dict() for s in m.site_signatures()],
-                    "builtin": CTP_PIXEL_SCRIPT.strip("\n"),
-                    "builtin_count": len(builtin_signatures())})
+    payload = _rules_payload()
+    payload["text"] = _mgr().site_rules_text()
+    return jsonify({"ok": True, **payload})
 
 
 @bp.route("/api/relay/pixel-rules", methods=["POST"])
 @require_admin
 def relay_rules_save():
-    from dicom.deid.pixels import ScriptError
+    """Save the whole rule list ({"rules": [...]}) or raw script text ({"text": ...})."""
+    from dicom.deid.pixels import ScriptError, rule_from_dict
     err = _ready()
     if err:
         return err
     body = request.get_json(silent=True) or {}
-    text = body.get("text", "")
-    if not isinstance(text, str) or len(text) > 1_000_000:
-        return jsonify({"ok": False, "error": "Rules must be text of at most 1 MB."}), 400
-    try:
-        sigs = _mgr().save_site_rules(text)
-    except ScriptError as exc:
-        return jsonify({"ok": False, "error": str(exc), "line": exc.line}), 400
+    m = _mgr()
+    if isinstance(body.get("rules"), list):
+        if len(body["rules"]) > 5000:
+            return jsonify({"ok": False, "error": "At most 5000 rules."}), 400
+        rules = []
+        for i, d in enumerate(body["rules"]):
+            try:
+                rules.append(rule_from_dict(d if isinstance(d, dict) else {}))
+            except ValueError as exc:
+                name = (d or {}).get("name") if isinstance(d, dict) else None
+                return jsonify({"ok": False, "index": i,
+                                "error": f"Rule {i + 1}{f' ({name})' if name else ''}: {exc}"}), 400
+        m.save_rules(rules)
+        count = len(rules)
+    else:
+        text = body.get("text", "")
+        if not isinstance(text, str) or len(text) > 2_000_000:
+            return jsonify({"ok": False, "error": "Rules must be text of at most 2 MB."}), 400
+        try:
+            count = len(m.save_site_rules(text))
+        except ScriptError as exc:
+            return jsonify({"ok": False, "error": str(exc), "line": exc.line}), 400
     _audit("relay.pixel_rules.save", ip=_req_ip(), user=_req_user(),
-           detail={"signatures": len(sigs)})
-    return jsonify({"ok": True, "count": len(sigs)})
+           detail={"rules": count, "mode": "list" if "rules" in body else "text"})
+    return jsonify({"ok": True, "count": count})
+
+
+@bp.route("/api/relay/pixel-rules/validate", methods=["POST"])
+@require_login
+def relay_rules_validate():
+    """Check a condition while it is being typed."""
+    from dicom.deid.conditions import ConditionError, parse_condition
+    body = request.get_json(silent=True) or {}
+    src = " ".join(str(body.get("condition") or "").split())
+    if not src:
+        return jsonify({"ok": False, "error": "Enter a condition."})
+    if "{" in src or "}" in src:
+        return jsonify({"ok": False, "error": "A condition cannot contain { or }."})
+    try:
+        parse_condition(src)
+    except ConditionError as exc:
+        return jsonify({"ok": False, "error": str(exc)})
+    return jsonify({"ok": True})
 
 
 @bp.route("/api/relay/pixel-rules/add", methods=["POST"])
 @require_admin
 def relay_rules_add():
-    """Append one rule (from the drawing tool) to the site rules."""
-    from dicom.deid.pixels import ScriptError, parse_script
+    """Add one rule (drawing tool) at the top: the first matching rule wins."""
+    from dicom.deid.pixels import rule_from_dict
     err = _ready()
     if err:
         return err
     body = request.get_json(silent=True) or {}
-    name = " ".join(str(body.get("name") or "Site rule").split())[:120]
-    condition = str(body.get("condition") or "").strip()
-    regions = body.get("regions") or []
+    body.setdefault("category", "Site")
+    body["name"] = body.get("name") or "Site rule"
     try:
-        regs = [tuple(int(v) for v in r) for r in regions]
-    except (TypeError, ValueError):
-        return jsonify({"ok": False, "error": "Regions must be lists of four numbers."}), 400
-    if not regs or any(len(r) != 4 or min(r) < 0 or r[2] == 0 or r[3] == 0 for r in regs):
-        return jsonify({"ok": False, "error": "Draw at least one region."}), 400
-    if not condition or "{" in condition or "}" in condition:
-        return jsonify({"ok": False, "error": "Enter a condition."}), 400
-    block = (f"\n{name}\n  {{ {condition} }}\n  "
-             + " ".join(f"({l},{t},{w},{h})" for l, t, w, h in regs) + "\n")
-    try:
-        parse_script(block)
-    except ScriptError as exc:
-        return jsonify({"ok": False, "error": exc.message}), 400
+        rule = rule_from_dict(body)
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)[:1].upper() + str(exc)[1:]}), 400
     m = _mgr()
-    # New rules go first: the first matching signature wins.
-    text = block.lstrip("\n") + "\n" + m.site_rules_text()
+    rules = [rule] + list(m.site_signatures())
+    m.save_rules(rules)
+    _audit("relay.pixel_rules.add", ip=_req_ip(), user=_req_user(),
+           detail={"name": rule.name, "regions": len(rule.regions), "rules": len(rules)})
+    return jsonify({"ok": True, "count": len(rules)})
+
+
+@bp.route("/api/relay/pixel-rules/restore", methods=["POST"])
+@require_admin
+def relay_rules_restore():
+    """Add missing standard rules, or reset the file to the standard rules."""
+    err = _ready()
+    if err:
+        return err
+    mode = (request.get_json(silent=True) or {}).get("mode", "missing")
+    if mode not in ("missing", "reset"):
+        return jsonify({"ok": False, "error": "mode must be 'missing' or 'reset'."}), 400
+    added = _mgr().restore_builtin(mode)
+    _audit("relay.pixel_rules.restore", ip=_req_ip(), user=_req_user(),
+           detail={"mode": mode, "rules": added})
+    return jsonify({"ok": True, "added": added})
+
+
+@bp.route("/api/relay/pixel-rules/export", methods=["GET"])
+@require_login
+def relay_rules_export():
+    text = _mgr().site_rules_text()
+    return Response(text, mimetype="text/plain; charset=utf-8",
+                    headers={"Content-Disposition":
+                             'attachment; filename="pixel_rules.script"'})
+
+
+@bp.route("/api/relay/pixel-rules/import", methods=["POST"])
+@require_admin
+def relay_rules_import():
+    """Import a CTP DicomPixelAnonymizer script: add new rules on top, or replace all."""
+    from dicom.deid.pixels import ScriptError, parse_script
+    err = _ready()
+    if err:
+        return err
+    f = request.files.get("file")
+    if not f:
+        return jsonify({"ok": False, "error": "Choose a script file."}), 400
+    raw = f.read(2_000_001)
+    if len(raw) > 2_000_000:
+        return jsonify({"ok": False, "error": "The file is larger than 2 MB."}), 400
+    text = raw.decode("utf-8-sig", "replace")
+    mode = request.form.get("mode", "merge")
     try:
-        sigs = m.save_site_rules(text)
+        sigs = parse_script(text, source="site")
     except ScriptError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
-    _audit("relay.pixel_rules.add", ip=_req_ip(), user=_req_user(),
-           detail={"name": name, "regions": len(regs), "signatures": len(sigs)})
-    return jsonify({"ok": True, "count": len(sigs)})
+    if not sigs:
+        return jsonify({"ok": False, "error": "No rules found in this file."}), 400
+    m = _mgr()
+    if mode == "replace":
+        m.save_rules(sigs)
+        added = len(sigs)
+    else:
+        current = list(m.site_signatures())
+        keys = {s.key for s in current}
+        new = [s for s in sigs if s.key not in keys]
+        if new:
+            m.save_rules(new + current)
+        added = len(new)
+    _audit("relay.pixel_rules.import", ip=_req_ip(), user=_req_user(),
+           detail={"mode": mode, "file": f.filename, "rules_in_file": len(sigs),
+                   "added": added})
+    return jsonify({"ok": True, "added": added, "in_file": len(sigs)})
 
 
 @bp.route("/api/relay/pixel-rules/test", methods=["POST"])
@@ -588,14 +694,27 @@ def relay_rules_test():
         ds = pydicom.dcmread(io.BytesIO(f.read()))
     except Exception as exc:
         return jsonify({"ok": False, "error": f"Not a readable DICOM file: {exc}"}), 400
-    sig = px.find_signature(ds, _mgr().site_signatures())
+    rules = _mgr().site_signatures()
+    sig = px.find_signature(ds, rules, use_builtin=False)
     risk = px.assess_risk(ds)
     attrs = {}
     for kw in ("Modality", "Manufacturer", "ManufacturerModelName", "Rows", "Columns",
                "SeriesDescription", "ImageType", "BurnedInAnnotation", "SOPClassUID"):
         v = getattr(ds, kw, "")
         attrs[kw] = "\\".join(map(str, v)) if type(v).__name__ == "MultiValue" else str(v or "")
-    result = {"ok": True, "signature": sig.to_dict() if sig else None, "risk": risk,
+    sig_dict = None
+    if sig:
+        sig_dict = sig.to_dict()
+        sig_dict["index"] = next(i for i, r in enumerate(rules) if r is sig)
+    cond_match = None
+    cond_src = (request.form.get("condition") or "").strip()
+    if cond_src:
+        from dicom.deid.conditions import ConditionError, parse_condition
+        try:
+            cond_match = parse_condition(cond_src).matches(ds)
+        except ConditionError:
+            cond_match = None
+    result = {"ok": True, "signature": sig_dict, "risk": risk, "condition_matches": cond_match,
               "suggested_condition": px.suggest_condition(ds), "attributes": attrs}
     if "PixelData" in ds:
         from web.routes.scp_routes import _render_frame
@@ -637,7 +756,8 @@ def _ctp_analyse():
     try:
         files = expand_bundle(raw)
         result = analyse_bundle(files, remote_aes=ctx.config.get("remote_aes", []) or [],
-                                defaults=default_pipeline())
+                                defaults=default_pipeline(),
+                                existing_signatures=_mgr().site_signatures())
     except ImportError_ as exc:
         return None, (jsonify({"ok": False, "error": str(exc)}), 400)
     existing = _mgr().load_pipelines()
@@ -739,10 +859,12 @@ def relay_ctp_apply():
                 registry_errors.append(f"{orig}: {exc}")
     rules_added = 0
     if import_rules and result["pixel_rules_new"]:
-        text = m.site_rules_text()
-        m.save_site_rules((text.rstrip("\n") + "\n\n" if text.strip() else "")
-                          + result["pixel_rules_text"])
-        rules_added = result["pixel_rules_new"]
+        from dicom.deid.pixels import parse_script
+        imported = parse_script(result["pixel_rules_text"], source="site")
+        for sig in imported:
+            sig.category = sig.category or "CTP import"
+        m.save_rules(imported + list(m.site_signatures()))
+        rules_added = len(imported)
     _audit("relay.import.ctp", ip=_req_ip(), user=_req_user(),
            detail={"config": result["config"], "pipelines": created,
                    "presets_created": created_presets, "registry_added": registry_added,

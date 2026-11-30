@@ -140,7 +140,6 @@ def default_pipeline() -> dict:
         },
         "pixel": {
             "enabled": True,
-            "use_builtin": True,
             "unmatched": "quarantine",   # "quarantine" | "forward"
         },
         "trial": {"sponsor": "", "protocol_id": "", "protocol_name": "", "site_id": "",
@@ -567,8 +566,7 @@ class RelayPipeline:
         # 4. Pixels (before the header is stripped: rules match on it)
         extra_methods = []
         if (c.get("pixel") or {}).get("enabled", True) and "PixelData" in ds:
-            sig = px.find_signature(ds, self.manager.site_signatures(),
-                                    use_builtin=(c.get("pixel") or {}).get("use_builtin", True))
+            sig = px.find_signature(ds, self.manager.site_signatures(), use_builtin=False)
             if sig:
                 try:
                     px.apply_blackout(ds, sig.regions)
@@ -934,6 +932,7 @@ class RelayManager:
                 self.base_dir = base_dir
                 os.makedirs(base_dir, exist_ok=True)
                 self.store = KeyStore(os.path.join(base_dir, "keystore.sqlite"))
+                self._ensure_rules_file()
             self.apply()
             if self._purger is None:
                 self._purge_stop.clear()
@@ -980,7 +979,10 @@ class RelayManager:
         return {"quarantine_retention_days": int((s or {}).get("quarantine_retention_days", 14))}
 
     def save_settings(self, s: dict) -> None:
-        _atomic_write_json(self._settings_path, s)
+        """Merge *s* into settings.json (keeps internal markers)."""
+        current = _read_json(self._settings_path, {}) or {}
+        current.update(s)
+        _atomic_write_json(self._settings_path, current)
 
     def reserved_ports(self) -> dict:
         cfg = self._get_config() or {}
@@ -1079,6 +1081,46 @@ class RelayManager:
                 return {"name": ae["name"]}
         return None
 
+    # ── Pixel blackout rules (one file: standard CTP rules + own rules) ────
+    _RULES_VERSION = 2
+
+    def _ensure_rules_file(self) -> None:
+        """Create the rules file, or fold an older site-rules file into it.
+
+        Up to v3.7 the CTP library lived in the code and pixel_rules.script
+        held only the site's own rules, checked first. Now the file holds
+        everything: the site rules stay on top, the standard rules follow.
+        """
+        from dicom.deid.pixels import ScriptError, builtin_signatures, parse_script
+        raw = _read_json(self._settings_path, {}) or {}
+        if raw.get("pixel_rules_version") == self._RULES_VERSION and \
+                os.path.exists(self._rules_path):
+            return
+        own = []
+        text = self.site_rules_text()
+        if text.strip():
+            try:
+                own = parse_script(text, source="site")
+                for sig in own:
+                    sig.category = sig.category or "Site"
+            except ScriptError as exc:
+                backup = self._rules_path + ".bak"
+                shutil.copyfile(self._rules_path, backup)
+                self.log(None, f"The old blackout rules file has an error ({exc}); it was "
+                               f"kept as {backup} and replaced by the standard rules", "err")
+                own = []
+        keys = {s.key for s in own}
+        rules = own + [s for s in builtin_signatures() if s.key not in keys]
+        self._write_rules(rules)
+        self.save_settings({"pixel_rules_version": self._RULES_VERSION})
+        if own:
+            self.log(None, f"Blackout rules combined into one file: {len(own)} own rule(s) "
+                           f"first, then the standard rules")
+
+    def _write_rules(self, rules: list) -> None:
+        from dicom.deid.pixels import serialize_rules
+        self.save_site_rules(serialize_rules(rules))
+
     def site_rules_text(self) -> str:
         try:
             with open(self._rules_path, "r", encoding="utf-8") as fh:
@@ -1086,10 +1128,16 @@ class RelayManager:
         except (FileNotFoundError, OSError):
             return ""
 
+    @property
+    def rules_path(self) -> str:
+        return self._rules_path
+
     def save_site_rules(self, text: str) -> list:
+        """Replace the rules file with *text* (validated first)."""
         from dicom.deid.pixels import parse_script
         sigs = parse_script(text, source="site")   # raises ScriptError
         d = os.path.dirname(self._rules_path)
+        os.makedirs(d, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=d, suffix=".tmp")
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(text)
@@ -1097,7 +1145,27 @@ class RelayManager:
         self._site_sigs = None
         return sigs
 
+    def save_rules(self, rules: list) -> None:
+        """Replace all rules (list of Signature) — the UI's save."""
+        self._write_rules(rules)
+
+    def restore_builtin(self, mode: str) -> int:
+        """"missing": add standard rules that are not in the file (at the end);
+        "reset": replace the whole file with the standard rules.
+        Returns the number of rules added."""
+        from dicom.deid.pixels import builtin_signatures
+        if mode == "reset":
+            self._write_rules(list(builtin_signatures()))
+            return len(builtin_signatures())
+        current = self.site_signatures()
+        keys = {s.key for s in current}
+        missing = [s for s in builtin_signatures() if s.key not in keys]
+        if missing:
+            self._write_rules(list(current) + missing)
+        return len(missing)
+
     def site_signatures(self) -> list:
+        """All rules from the rules file, in order (disabled ones included)."""
         from dicom.deid.pixels import ScriptError, parse_script
         try:
             mtime = os.path.getmtime(self._rules_path)
@@ -1107,8 +1175,9 @@ class RelayManager:
             try:
                 self._site_sigs = parse_script(self.site_rules_text(), source="site")
             except ScriptError as exc:
-                self.log(None, f"Site blackout rules have an error ({exc}); "
-                               f"using built-in rules only", "err")
+                # Fail closed: without rules, risky images go to quarantine.
+                self.log(None, f"The blackout rules file has an error ({exc}); no rules are "
+                               f"applied until it is fixed", "err")
                 self._site_sigs = []
             self._site_sigs_mtime = mtime
         return self._site_sigs

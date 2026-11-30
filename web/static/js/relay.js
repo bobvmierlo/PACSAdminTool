@@ -197,7 +197,6 @@ function relayEdit(id) {
   $("re-condition").value = f.condition || "";
   const px = d.pixel || {};
   $("re-px-enabled").checked = px.enabled !== false;
-  $("re-px-builtin").checked = px.use_builtin !== false;
   $("re-px-unmatched").value = px.unmatched || "quarantine";
   const t = d.trial || {};
   $("re-t-pid").value = t.protocol_id || "";
@@ -263,7 +262,6 @@ function _relayCollectEdit() {
     },
     pixel: {
       enabled: $("re-px-enabled").checked,
-      use_builtin: $("re-px-builtin").checked,
       unmatched: $("re-px-unmatched").value,
     },
     trial: {
@@ -721,34 +719,415 @@ function relayExportRegistry() {
 }
 
 // ── Blackout rules ─────────────────────────────────────────────────
+// One rules file holds the standard (RSNA CTP) rules and the site's own
+// rules. The UI edits the list; every change saves the whole list.
+
+let _relayRules = { rules: [], data: null, editing: null, mode: "builder", hit: null };
+
+const _RR_ATTRS = ["Modality", "Manufacturer", "ManufacturerModelName", "Rows", "Columns",
+  "SeriesDescription", "ImageType", "BurnedInAnnotation", "StationName", "SOPClassUID",
+  "PhotometricInterpretation", "BodyPartExamined"];
+const _RR_METHODS = ["equals", "equalsIgnoreCase", "contains", "containsIgnoreCase",
+  "startsWith", "startsWithIgnoreCase", "endsWith", "endsWithIgnoreCase", "matches",
+  "isLessThan", "isGreaterThan", "isBlank", "exists"];
+const _RR_NOARG = new Set(["isBlank", "exists"]);
 
 async function relayLoadRules() {
   try {
     const data = await _relayFetch("/api/relay/pixel-rules");
-    const ta = document.getElementById("relay-rules-text");
-    if (document.activeElement !== ta) ta.value = data.site || "";
-    ta.readOnly = !_relay.isAdmin;
-    document.getElementById("relay-builtin-text").textContent = data.builtin || "";
-    document.getElementById("relay-builtin-count").textContent =
-      rt("builtin_count", "{n} signatures", { n: data.builtin_count || 0 });
-    document.getElementById("relay-rules-status").textContent =
-      rt("site_count", "{n} site rule(s)", { n: (data.site_signatures || []).length });
-  } catch (e) { /* tab still usable */ }
+    _relayRules.data = data;
+    _relayRules.rules = data.rules || [];
+    const off = _relayRules.rules.filter(r => !r.enabled).length;
+    const mod = data.modified ? new Date(data.modified * 1000).toLocaleString() : "";
+    document.getElementById("relay-rules-file").innerHTML =
+      `${_relayEsc(rt("rules_file_line", "{n} rules ({off} switched off) · {s} of {t} standard rules unchanged",
+        { n: _relayRules.rules.length, off, s: _relayRules.rules.filter(r => r.standard).length, t: data.standard_total }))}` +
+      `<br>${_relayEsc(rt("rules_stored", "Stored in"))} <code>${_relayEsc(data.path)}</code>${mod ? " · " + _relayEsc(mod) : ""}`;
+    const rb = document.getElementById("relay-rules-restore-missing");
+    rb.textContent = rt("rules_restore_missing", "Restore missing standard rules ({n})", { n: data.standard_missing });
+    rb.disabled = !data.standard_missing;
+    const sel = document.getElementById("relay-rules-cat");
+    const keep = sel.value;
+    sel.innerHTML = `<option value="">${_relayEsc(rt("rules_all_categories", "All categories"))}</option>` +
+      `<option value="__off">${_relayEsc(rt("rules_only_off", "Switched off"))}</option>` +
+      `<option value="__own">${_relayEsc(rt("rules_only_own", "Own / changed rules"))}</option>` +
+      (data.categories || []).map(c => `<option value="${_relayEsc(c)}">${_relayEsc(c)}</option>`).join("");
+    if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
+    document.getElementById("rr-categories").innerHTML =
+      (data.categories || []).map(c => `<option value="${_relayEsc(c)}">`).join("");
+    relayRenderRules();
+  } catch (e) {
+    document.getElementById("relay-rules-table").innerHTML = `<div style="color:#dc2626">${_relayEsc(e.message)}</div>`;
+  }
 }
 
-async function relaySaveRules() {
+function relayRenderRules() {
+  const box = document.getElementById("relay-rules-table");
+  const q = document.getElementById("relay-rules-search").value.trim().toLowerCase();
+  const cat = document.getElementById("relay-rules-cat").value;
+  const admin = _relay.isAdmin;
+  const rows = _relayRules.rules.map((r, i) => ({ r, i })).filter(({ r }) => {
+    if (cat === "__off" && r.enabled) return false;
+    if (cat === "__own" && r.standard) return false;
+    if (cat && !cat.startsWith("__") && r.category !== cat) return false;
+    if (q && !(`${r.name} ${r.condition} ${r.category} ${r.note}`.toLowerCase().includes(q))) return false;
+    return true;
+  });
+  if (!rows.length) {
+    box.innerHTML = `<p style="font-size:13px; color:#888">${_relayEsc(rt("rules_none", "No rules match this filter."))}</p>`;
+    return;
+  }
+  const last = _relayRules.rules.length - 1;
+  box.innerHTML = `<table class="relay-table"><thead><tr><th>#</th>
+    <th title="${_relayEsc(rt("rule_enabled", "Rule is active"))}">${_relayEsc(rt("rules_col_on", "On"))}</th>
+    <th>${_relayEsc(rt("rule_name", "Rule name"))}</th><th>${_relayEsc(rt("rules_col_condition", "Applies when"))}</th>
+    <th>${_relayEsc(rt("rules_col_regions", "Regions"))}</th><th></th></tr></thead><tbody>` +
+    rows.map(({ r, i }) => `<tr class="${r.enabled ? "" : "relay-rule-off"} ${_relayRules.hit === i ? "relay-rule-hit" : ""}" id="relay-rule-row-${i}">
+      <td class="nowrap">${i + 1}</td>
+      <td><input type="checkbox" style="width:auto" ${r.enabled ? "checked" : ""} ${admin ? "" : "disabled"} onchange="relayRuleToggle(${i}, this.checked)"></td>
+      <td><b>${_relayEsc(r.name)}</b>
+        ${r.category ? `<span class="relay-badge">${_relayEsc(r.category)}</span>` : ""}
+        ${r.standard ? `<span class="relay-badge std" title="${_relayEsc(rt("rules_std_title", "Unchanged rule from the RSNA CTP library"))}">CTP</span>` : ""}
+        ${r.note ? `<div style="color:#888; font-size:11px">${_relayEsc(r.note)}</div>` : ""}</td>
+      <td class="relay-cond">${_relayEsc(r.condition)}</td>
+      <td class="nowrap" style="font-family:monospace; font-size:11px">${r.regions.map(g => `(${g.join(",")})`).join("<br>")}</td>
+      <td class="nowrap">
+        <button class="btn relay-iconbtn" onclick="relayRuleEdit(${i})">${_relayEsc(admin ? rt("edit", "Edit") : rt("view", "View"))}</button>
+        ${admin ? `<button class="btn relay-iconbtn" title="${_relayEsc(rt("rules_up", "Move up (checked earlier)"))}" ${i === 0 ? "disabled" : ""} onclick="relayRuleMove(${i}, -1)">↑</button>
+        <button class="btn relay-iconbtn" title="${_relayEsc(rt("rules_down", "Move down"))}" ${i === last ? "disabled" : ""} onclick="relayRuleMove(${i}, 1)">↓</button>` : ""}
+      </td></tr>`).join("") + "</tbody></table>";
+}
+
+function _relayRulePayload(r) {
+  return { name: r.name, category: r.category || "", enabled: !!r.enabled, note: r.note || "",
+           condition: r.condition, regions: r.regions };
+}
+
+async function _relaySaveRuleList(rules, okMsg) {
   const st = document.getElementById("relay-rules-status");
+  try {
+    await _relayFetch("/api/relay/pixel-rules", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rules: rules.map(_relayRulePayload) }),
+    });
+    if (okMsg) toast(okMsg, "ok");
+    st.textContent = "";
+    await relayLoadRules();
+    return true;
+  } catch (e) {
+    toast(e.message, "err", 9000);
+    await relayLoadRules();
+    return false;
+  }
+}
+
+function relayRuleToggle(i, on) {
+  const rules = _relayRules.rules.map(r => ({ ...r }));
+  rules[i].enabled = on;
+  _relaySaveRuleList(rules, on ? rt("rule_switched_on", "Rule switched on") : rt("rule_switched_off", "Rule switched off"));
+}
+
+function relayRuleMove(i, d) {
+  const rules = _relayRules.rules.map(r => ({ ...r }));
+  const j = i + d;
+  if (j < 0 || j >= rules.length) return;
+  [rules[i], rules[j]] = [rules[j], rules[i]];
+  _relaySaveRuleList(rules, null);
+}
+
+async function relayRulesRestore(mode) {
+  document.querySelectorAll(".relay-menu").forEach(m => m.removeAttribute("open"));
+  if (mode === "missing") {
+    const names = (_relayRules.data || {}).standard_missing_names || [];
+    if (!names.length) return;
+    const ok = await _dialog({
+      title: rt("rules_restore_title", "Restore standard rules"),
+      message: rt("rules_restore_msg", "These standard rules are not in the list in their original form (deleted, or changed by you). They are added at the bottom:\n\n{list}", { list: names.map(n => "• " + n).join("\n") }),
+      buttons: [{ text: i18n("common.cancel"), value: false }, { text: rt("rules_restore_btn", "Add"), value: true, className: "primary" }],
+    });
+    if (!ok) return;
+  }
+  if (mode === "reset") {
+    const ok = await _dialog({
+      title: rt("rules_reset_title", "Reset blackout rules"),
+      message: rt("rules_reset_msg", "Replace ALL rules — including your own and your changes — with the standard RSNA CTP rules? Download the rules file first if you may need them again."),
+      buttons: [{ text: i18n("common.cancel"), value: false }, { text: rt("rules_reset_btn", "Reset"), value: true, className: "danger" }],
+    });
+    if (!ok) return;
+  }
+  try {
+    const data = await _relayFetch("/api/relay/pixel-rules/restore", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode }),
+    });
+    toast(rt("rules_restored", "{n} standard rule(s) added", { n: data.added }), "ok");
+    relayLoadRules();
+  } catch (e) { toast(e.message, "err"); }
+}
+
+async function relayRulesImport(input) {
+  const file = input.files[0];
+  input.value = "";
+  document.querySelectorAll(".relay-menu").forEach(m => m.removeAttribute("open"));
+  if (!file) return;
+  const mode = await _dialog({
+    title: rt("rules_import_title", "Import pixel script"),
+    message: rt("rules_import_msg", "Add the rules from {f} that are not in the list yet (they go on top), or replace all rules with the file?", { f: file.name }),
+    buttons: [{ text: i18n("common.cancel"), value: null },
+              { text: rt("rules_import_replace", "Replace all"), value: "replace", className: "danger" },
+              { text: rt("rules_import_merge", "Add new rules"), value: "merge", className: "primary" }],
+  });
+  if (!mode) return;
+  const fd = new FormData();
+  fd.append("file", file);
+  fd.append("mode", mode);
+  try {
+    const data = await _relayFetch("/api/relay/pixel-rules/import", { method: "POST", body: fd });
+    toast(rt("rules_imported", "{a} rule(s) added ({n} in the file)", { a: data.added, n: data.in_file }), "ok", 7000);
+    relayLoadRules();
+  } catch (e) { toast(e.message, "err", 9000); }
+}
+
+function relayRulesTextOpen() {
+  document.querySelectorAll(".relay-menu").forEach(m => m.removeAttribute("open"));
+  const ta = document.getElementById("relay-rules-text-area");
+  ta.value = (_relayRules.data || {}).text || "";
+  ta.readOnly = !_relay.isAdmin;
+  document.getElementById("relay-rules-text-error").textContent = "";
+  document.getElementById("relay-rules-text-modal").classList.add("open");
+}
+
+function relayRulesTextClose() { document.getElementById("relay-rules-text-modal").classList.remove("open"); }
+
+async function relayRulesTextSave() {
   try {
     const data = await _relayFetch("/api/relay/pixel-rules", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: document.getElementById("relay-rules-text").value }),
+      body: JSON.stringify({ text: document.getElementById("relay-rules-text-area").value }),
     });
-    st.textContent = rt("rules_saved", "Saved — {n} site rule(s)", { n: data.count });
-    toast(rt("rules_saved", "Saved — {n} site rule(s)", { n: data.count }), "ok");
+    relayRulesTextClose();
+    toast(rt("rules_saved_n", "Saved — {n} rule(s)", { n: data.count }), "ok");
+    relayLoadRules();
   } catch (e) {
-    st.textContent = e.message;
-    toast(e.message, "err", 8000);
+    document.getElementById("relay-rules-text-error").textContent = e.message;
   }
+}
+
+// ── Rule editor ────────────────────────────────────────────────────
+
+function relayRuleEdit(i) {
+  const r = i === null ? { name: "", category: "Site", enabled: true, note: "", condition: "", regions: [] }
+                       : JSON.parse(JSON.stringify(_relayRules.rules[i]));
+  _relayRules.editing = { index: i, rule: r };
+  document.getElementById("rr-name").value = r.name;
+  document.getElementById("rr-category").value = r.category || "";
+  document.getElementById("rr-enabled").checked = r.enabled !== false;
+  document.getElementById("rr-note").value = r.note || "";
+  document.getElementById("rr-condition").value = r.condition || "";
+  document.getElementById("rr-error").textContent = "";
+  document.getElementById("rr-sample-result").textContent = "";
+  document.getElementById("rr-delete").style.display = (i !== null && _relay.isAdmin) ? "" : "none";
+  document.getElementById("relay-rule-title").textContent = i === null
+    ? rt("rule_new_title", "New blackout rule")
+    : rt("rule_edit_title_n", "Blackout rule #{n}", { n: i + 1 });
+  _relayRenderRegions(r.regions);
+  // Simple mode when the condition is a plain AND of single tests.
+  const terms = _relayParseTerms(r.condition || "");
+  if (terms) { _relayRenderTerms(terms.length ? terms : [{ attr: "Modality", method: "equals", value: "" }]); relayRuleMode("builder", true); }
+  else relayRuleMode("text", true);
+  document.querySelectorAll("#relay-rule-modal input, #relay-rule-modal textarea, #relay-rule-modal select")
+    .forEach(el => { if (el.id !== "rr-sample-file") el.disabled = !_relay.isAdmin; });
+  document.getElementById("relay-rule-modal").classList.add("open");
+}
+
+function relayRuleClose() { document.getElementById("relay-rule-modal").classList.remove("open"); }
+
+function _relayParseTerms(src) {
+  src = src.trim();
+  if (!src) return [];
+  const parts = src.split(/\s*\*\s*/);
+  const out = [];
+  for (const p of parts) {
+    const m = p.match(/^([A-Za-z][A-Za-z0-9_]*|\[[0-9A-Fa-f]{4},[0-9A-Fa-f]{4}\])\s*\.\s*([A-Za-z]+)\s*\(\s*(?:"((?:[^"\\]|\\.)*)")?\s*\)$/);
+    if (!m || !_RR_METHODS.includes(m[2])) return null;
+    out.push({ attr: m[1], method: m[2], value: (m[3] || "").replace(/\\(.)/g, "$1") });
+  }
+  return out;
+}
+
+function _relayTermsToCondition() {
+  const rows = [...document.querySelectorAll("#rr-builder-rows .rr-term")];
+  return rows.map(row => {
+    const attrSel = row.querySelector(".rr-attr").value;
+    const attr = attrSel === "__other" ? row.querySelector(".rr-attr-other").value.trim() : attrSel;
+    const method = row.querySelector(".rr-method").value;
+    const value = row.querySelector(".rr-value").value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    if (!attr) return "";
+    return _RR_NOARG.has(method) ? `${attr}.${method}()` : `${attr}.${method}("${value}")`;
+  }).filter(Boolean).join(" * ");
+}
+
+function _relayRenderTerms(terms) {
+  const box = document.getElementById("rr-builder-rows");
+  box.innerHTML = "";
+  terms.forEach(t => relayRuleAddTerm(t));
+}
+
+function relayRuleAddTerm(t) {
+  t = t || { attr: "Manufacturer", method: "containsIgnoreCase", value: "" };
+  const known = _RR_ATTRS.includes(t.attr);
+  const row = document.createElement("div");
+  row.className = "rr-term relay-inline";
+  row.style.cssText = "display:flex; gap:6px; margin-bottom:4px; flex-wrap:wrap; align-items:center";
+  const label = m => rt("m_" + m, m);
+  row.innerHTML = `
+    <select class="rr-attr" style="width:auto">${_RR_ATTRS.map(a => `<option value="${a}" ${a === t.attr ? "selected" : ""}>${a}</option>`).join("")}
+      <option value="__other" ${known ? "" : "selected"}>${_relayEsc(rt("rule_other_attr", "other keyword or [gggg,eeee]…"))}</option></select>
+    <input class="rr-attr-other" style="width:170px; ${known ? "display:none" : ""}" value="${known ? "" : _relayEsc(t.attr)}" placeholder="[0018,1030]">
+    <select class="rr-method" style="width:auto">${_RR_METHODS.map(m => `<option value="${m}" ${m === t.method ? "selected" : ""}>${_relayEsc(label(m))}</option>`).join("")}</select>
+    <input class="rr-value" style="width:200px" value="${_relayEsc(t.value)}">
+    <button class="btn relay-iconbtn" title="${_relayEsc(rt("remove", "Remove"))}">×</button>`;
+  const sync = () => {
+    row.querySelector(".rr-attr-other").style.display = row.querySelector(".rr-attr").value === "__other" ? "" : "none";
+    row.querySelector(".rr-value").style.display = _RR_NOARG.has(row.querySelector(".rr-method").value) ? "none" : "";
+    document.getElementById("rr-condition").value = _relayTermsToCondition();
+    relayRuleValidateSoon();
+  };
+  row.querySelectorAll("select, input").forEach(el => el.addEventListener("input", sync));
+  row.querySelector("button").addEventListener("click", () => { row.remove(); sync(); });
+  document.getElementById("rr-builder-rows").appendChild(row);
+  sync();
+}
+
+function relayRuleMode(mode, quiet) {
+  if (mode === "builder") {
+    const terms = _relayParseTerms(document.getElementById("rr-condition").value);
+    if (terms === null) {
+      if (!quiet) toast(rt("rule_too_complex", "This condition uses OR, NOT or brackets; edit it in text mode."), "warn", 6000);
+      mode = "text";
+    } else if (!quiet) {
+      _relayRenderTerms(terms.length ? terms : [{ attr: "Modality", method: "equals", value: "" }]);
+    }
+  }
+  _relayRules.mode = mode;
+  document.getElementById("rr-builder").style.display = mode === "builder" ? "" : "none";
+  document.getElementById("rr-condition").style.display = mode === "text" ? "" : "none";
+  document.getElementById("rr-mode-builder").classList.toggle("primary", mode === "builder");
+  document.getElementById("rr-mode-text").classList.toggle("primary", mode === "text");
+  relayRuleValidateSoon();
+}
+
+let _relayValT = null;
+function relayRuleValidateSoon() {
+  clearTimeout(_relayValT);
+  _relayValT = setTimeout(async () => {
+    const st = document.getElementById("rr-cond-status");
+    const cond = document.getElementById("rr-condition").value;
+    if (!cond.trim()) { st.innerHTML = `<span style="color:#b45309">${_relayEsc(rt("rule_cond_empty", "Enter at least one condition."))}</span>`; return; }
+    try {
+      const r = await fetch("/api/relay/pixel-rules/validate", { method: "POST",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ condition: cond }) });
+      const d = await r.json();
+      st.innerHTML = d.ok
+        ? `<span style="color:#15803d">✓ ${_relayEsc(rt("rule_cond_ok", "Condition is valid"))}</span> <code class="relay-cond">${_relayEsc(cond)}</code>`
+        : `<span style="color:#dc2626">✗ ${_relayEsc(d.error || "")}</span>`;
+    } catch { /* offline */ }
+  }, 300);
+}
+
+function _relayRenderRegions(regions) {
+  const box = document.getElementById("rr-regions");
+  box.innerHTML = "";
+  (regions || []).forEach(g => relayRuleAddRegion(g));
+  if (!(regions || []).length) relayRuleAddRegion();
+}
+
+function relayRuleAddRegion(g) {
+  g = g || [0, 0, "", ""];
+  const row = document.createElement("div");
+  row.className = "rr-region relay-inline";
+  row.style.cssText = "display:flex; gap:6px; margin-bottom:4px; align-items:center; flex-wrap:wrap";
+  const lab = [rt("left", "left"), rt("top", "top"), rt("width", "width"), rt("height", "height")];
+  row.innerHTML = lab.map((l, k) => `<label style="font-size:11px; color:#666">${_relayEsc(l)}
+      <input type="number" class="rr-g" style="width:90px" value="${_relayEsc(g[k])}" ${k >= 2 ? 'min="1"' : ""}></label>`).join("") +
+    `<button class="btn relay-iconbtn" title="${_relayEsc(rt("remove", "Remove"))}">×</button>`;
+  row.querySelector("button").addEventListener("click", () => row.remove());
+  if (!_relay.isAdmin) row.querySelectorAll("input, button").forEach(el => el.disabled = true);
+  document.getElementById("rr-regions").appendChild(row);
+}
+
+function _relayCollectRegions() {
+  return [...document.querySelectorAll("#rr-regions .rr-region")].map(row =>
+    [...row.querySelectorAll(".rr-g")].map(i => i.value.trim()))
+    .filter(v => v.some(x => x !== "" && x !== "0"))
+    .map(v => v.map(x => parseInt(x, 10)));
+}
+
+async function relayRuleSave() {
+  const ed = _relayRules.editing;
+  if (!ed) return;
+  const err = document.getElementById("rr-error");
+  if (_relayRules.mode === "builder") document.getElementById("rr-condition").value = _relayTermsToCondition();
+  const rule = {
+    name: document.getElementById("rr-name").value.trim(),
+    category: document.getElementById("rr-category").value.trim(),
+    enabled: document.getElementById("rr-enabled").checked,
+    note: document.getElementById("rr-note").value.trim(),
+    condition: document.getElementById("rr-condition").value.trim(),
+    regions: _relayCollectRegions(),
+  };
+  if (!rule.name) { err.textContent = rt("rule_need_name", "Give the rule a name."); return; }
+  if (rule.regions.some(g => g.some(isNaN) || g[2] <= 0 || g[3] <= 0)) {
+    err.textContent = rt("rule_bad_region", "Every region needs four numbers; width and height must be larger than 0."); return;
+  }
+  const rules = _relayRules.rules.map(r => ({ ...r }));
+  if (ed.index === null) rules.unshift(rule); else rules[ed.index] = rule;
+  try {
+    await _relayFetch("/api/relay/pixel-rules", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rules: rules.map(_relayRulePayload) }),
+    });
+    relayRuleClose();
+    toast(rt("rule_saved", "Rule saved"), "ok");
+    relayLoadRules();
+  } catch (e) { err.textContent = e.message; }
+}
+
+async function relayRuleDelete() {
+  const ed = _relayRules.editing;
+  if (!ed || ed.index === null) return;
+  const r = _relayRules.rules[ed.index];
+  const ok = await _dialog({
+    title: rt("rule_delete_title", "Delete rule"),
+    message: r.standard
+      ? rt("rule_delete_std", "“{n}” is a standard rule. You can bring it back later with “Restore missing standard rules”. Switching it off is often enough. Delete it?", { n: r.name })
+      : rt("rule_delete_msg", "Delete “{n}”?", { n: r.name }),
+    buttons: [{ text: i18n("common.cancel"), value: false }, { text: rt("delete", "Delete"), value: true, className: "danger" }],
+  });
+  if (!ok) return;
+  const rules = _relayRules.rules.filter((_, k) => k !== ed.index);
+  if (await _relaySaveRuleList(rules, rt("rule_deleted", "Rule deleted"))) relayRuleClose();
+}
+
+async function relayRuleDrawOnSample(input) {
+  const file = input.files[0];
+  input.value = "";
+  if (!file) return;
+  const out = document.getElementById("rr-sample-result");
+  if (_relayRules.mode === "builder") document.getElementById("rr-condition").value = _relayTermsToCondition();
+  const fd = new FormData();
+  fd.append("file", file);
+  fd.append("condition", document.getElementById("rr-condition").value);
+  out.textContent = rt("ctp_analysing", "Analysing…");
+  try {
+    const data = await _relayFetch("/api/relay/pixel-rules/test", { method: "POST", body: fd });
+    const a = data.attributes || {};
+    let info = `${a.Modality || "?"} · ${a.Manufacturer || "?"} · ${a.ManufacturerModelName || "?"} · ${a.Columns || "?"}×${a.Rows || "?"}`;
+    if (data.condition_matches === true) info += " — ✓ " + rt("rule_sample_match", "this rule's condition matches this image");
+    else if (data.condition_matches === false) info += " — ✗ " + rt("rule_sample_nomatch", "this rule's condition does NOT match this image");
+    out.textContent = info;
+    if (!data.preview) return;
+    relayOpenDraw({ src: data.preview, info, pick: true, regions: _relayCollectRegions() });
+  } catch (e) { out.textContent = e.message; }
 }
 
 async function relayTestFile(input) {
@@ -761,8 +1140,16 @@ async function relayTestFile(input) {
     const data = await _relayFetch("/api/relay/pixel-rules/test", { method: "POST", body: fd });
     const a = data.attributes || {};
     let info = `${a.Modality || "?"} · ${a.Manufacturer || "?"} · ${a.ManufacturerModelName || "?"} · ${a.Columns || "?"}×${a.Rows || "?"}`;
-    if (data.signature) info += " — " + rt("test_matched", "matches rule “{n}” ({s})", { n: data.signature.name, s: data.signature.source });
-    else if (data.risk) info += " — " + rt("test_risky", "no rule matches; would be quarantined: {r}", { r: data.risk });
+    _relayRules.hit = null;
+    if (data.signature) {
+      info += " — " + rt("test_matched_n", "matches rule #{i} “{n}”", { i: data.signature.index + 1, n: data.signature.name });
+      _relayRules.hit = data.signature.index;
+      document.getElementById("relay-rules-search").value = "";
+      document.getElementById("relay-rules-cat").value = "";
+      relayRenderRules();
+      const row = document.getElementById(`relay-rule-row-${data.signature.index}`);
+      if (row) row.scrollIntoView({ block: "center" });
+    } else if (data.risk) info += " — " + rt("test_risky", "no rule matches; would be quarantined: {r}", { r: data.risk });
     else info += " — " + rt("test_clean", "no rule matches and no burned-in risk detected");
     if (!data.preview) { toast(info + (data.preview_error ? " (" + data.preview_error + ")" : ""), "warn", 9000); return; }
     relayOpenDraw({
@@ -791,12 +1178,19 @@ function relayOpenDrawForItem(i) {
 }
 
 function relayOpenDraw(opts) {
-  _relayDraw = { item: opts.item, natural: { w: 0, h: 0 }, existing: opts.existing || [], regions: [], drag: null };
+  // pick: called from the rule editor — only choose regions, then hand them back.
+  const pick = !!opts.pick;
+  _relayDraw = { item: opts.item || null, pick, natural: { w: 0, h: 0 }, existing: opts.existing || [],
+                 regions: (opts.regions || []).map(g => g.slice()), drag: null };
   document.getElementById("relay-draw-info").textContent = opts.info || "";
   document.getElementById("relay-draw-condition").value = opts.condition || "";
   document.getElementById("relay-draw-name").value = opts.name || "";
   document.getElementById("relay-draw-status").textContent = "";
-  document.getElementById("relay-draw-q-actions").style.display = opts.item ? "" : "none";
+  document.getElementById("relay-draw-name").closest(".field").style.display = pick ? "none" : "";
+  document.getElementById("relay-draw-condition").closest(".field").style.display = pick ? "none" : "";
+  document.getElementById("relay-draw-save-release").parentElement.style.display = pick ? "none" : "flex";
+  document.getElementById("relay-draw-pick-actions").style.display = pick ? "" : "none";
+  document.getElementById("relay-draw-q-actions").style.display = (opts.item && !pick) ? "" : "none";
   document.getElementById("relay-draw-save-release").style.display = (opts.item && _relay.isAdmin) ? "" : "none";
   const img = document.getElementById("relay-draw-img");
   img.onload = () => {
@@ -810,6 +1204,11 @@ function relayOpenDraw(opts) {
 }
 
 function relayCloseDraw() { document.getElementById("relay-draw-modal").classList.remove("open"); }
+
+function relayDrawUseRegions() {
+  _relayRenderRegions(_relayDraw.regions);
+  relayCloseDraw();
+}
 
 function _relayDrawResize() {
   const img = document.getElementById("relay-draw-img");
