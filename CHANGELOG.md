@@ -1,5 +1,22 @@
 # Changelog
 
+## v3.7.1 — 2026-11-30
+
+### Improved — [#181](https://github.com/bobvmierlo/PACSAdminTool/pull/181)
+
+- **One list of blackout rules** — the standard RSNA CTP rules and your own site rules now live together in one editable list, checked from top to bottom. The file stays compatible with CTP, and changes made to it by hand are picked up automatically. When you upgrade, your existing own rules are placed above the standard rules.
+- **Rule manager** — the Pixel blackout rules card now lets you search and filter rules, switch individual rules on or off, change their order, and see which standard rules are still unchanged.
+- **Rule editor** — edit a rule's name, category and note, build its condition step by step or type it as CTP text with instant checking, and type regions in or draw them on a sample image that also shows whether the rule matches.
+- **Test a DICOM file** — the rule that matches a sample image is now highlighted in the list.
+- **More options** — restore missing standard rules, reset to the standard rules, download the rules file, import a CTP pixel script, or edit all rules as text.
+- **Clearer standard rule names** — the standard rules now have readable, unique names and categories.
+- **Help** — a new help panel explains how matching works, the condition syntax and regions, in English and Dutch.
+- Importing from RSNA CTP now adds pixel rules to the top of the list and skips rules that are already there.
+
+### Breaking — [#181](https://github.com/bobvmierlo/PACSAdminTool/pull/181)
+
+- The per-pipeline option "Use the built-in library" has been removed, as the standard rules are now part of the single rules list. To stop using a standard rule, switch it off in the list instead.
+
 ## v3.7.0 — 2026-11-29
 
 ### Fixed — [#180](https://github.com/bobvmierlo/PACSAdminTool/pull/180)
