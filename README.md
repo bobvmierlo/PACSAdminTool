@@ -205,6 +205,54 @@ you can preset the code with the `PACS_SETUP_CODE` environment variable.
 
 ---
 
+## Run as a Windows Service
+
+The web server can be installed as a Windows service, so it starts with
+Windows and keeps running when nobody is logged on — handy for the DICOM
+receiver, the HL7 listener and the anonymisation relay. Open a Command Prompt
+in the folder with `PacsAdminToolWeb.exe` and run:
+
+```bat
+PacsAdminToolWeb.exe --install-service
+```
+
+Windows asks for administrator rights, then the service **PACS Admin Tool**
+(service name `PACSAdminTool`) is installed, set to start automatically and
+started. It is restarted automatically if it stops unexpectedly.
+
+- **Data folder** — the service uses the data folder of the user who installed
+  it (`%USERPROFILE%\.pacs_admin_tool`), so your settings, accounts, presets
+  and key lists carry over. Use `--data-dir D:\PacsData` to choose another
+  folder.
+- **Options** — `--host`, `--port`, `--cert`/`--key` and `--data-dir` given
+  together with `--install-service` are stored in the service. Without them,
+  host and port follow the web server settings in `config.json`.
+- **Several instances** — install with `--service-name PacsTest --port 5001`
+  (and a separate `--data-dir`) to run a second instance next to the first.
+- **Account** — the service runs as LocalSystem. To use another account,
+  change it under *Log On* in `services.msc`; that account needs access to the
+  data folder and to the `.exe` folder (for updates).
+- **No tray icon** — a service has no desktop. Open the web UI in a browser;
+  starting `PacsAdminToolWeb.exe` by hand while the service runs simply opens
+  the browser. Close a copy started by hand (tray icon → *Exit*) before
+  installing the service: both cannot use the same port.
+- **Updates** — *Install & Restart* in the web UI replaces the `.exe` and
+  starts the service again.
+- **Logs** — in the data folder's `logs` folder; start and stop messages and
+  start-up failures also appear in the Windows Event Viewer (Application log).
+
+Stop, start or restart it in `services.msc`, or with `sc stop PACSAdminTool` /
+`sc start PACSAdminTool`. To remove it (the data folder is kept):
+
+```bat
+PacsAdminToolWeb.exe --uninstall-service
+```
+
+Running from source works the same way (`python webmain.py --install-service`)
+but needs `pip install pywin32`; the `.exe` is recommended.
+
+---
+
 ## Quick Start (Docker)
 
 The web server is available as a pre-built Docker image on the GitHub Container Registry.

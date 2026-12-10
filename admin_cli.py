@@ -71,6 +71,12 @@ def _has_console() -> bool:
         return False
 
 
+def keep_window_open() -> None:
+    """Wait for Enter before exiting, e.g. in a window opened for admin rights."""
+    global _owns_console
+    _owns_console = True
+
+
 def finish(code: int) -> None:
     """Exit; keep a console window we opened ourselves visible until Enter."""
     if _owns_console:

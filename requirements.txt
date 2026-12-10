@@ -28,6 +28,9 @@ simple-websocket~=1.1
 requests~=2.34
 
 
+# Windows service support (PacsAdminToolWeb.exe --install-service)
+pywin32>=306; sys_platform == "win32"
+
 # System tray icon
 pystray~=0.19
 Pillow~=13.0

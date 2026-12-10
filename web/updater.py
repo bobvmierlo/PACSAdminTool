@@ -358,7 +358,18 @@ def _swap_windows(staged: str, current_exe: str) -> None:
        propagate from our Python process → cmd.exe → the new exe.  The new exe's
        bootloader then tries to load the Python DLL from the old (now-deleted)
        _MEI dir and crashes.  Fix: strip all _PYI* vars before spawning cmd.exe.
+
+    When running as a Windows service the process stops through the Service
+    Control Manager (so Windows does not see a crash) and the script starts
+    the service again instead of a loose copy of the exe.
     """
+    service = _windows_service_name()
+    if service:
+        retries = 60
+        relaunch = f'sc start "{service}" >nul\r\n'
+    else:
+        retries = 15
+        relaunch = f'start "" "{current_exe}"\r\n'
     script = (
         "@echo off\r\n"
         # Short initial pause so os._exit(0) completes and the PyInstaller
@@ -370,18 +381,20 @@ def _swap_windows(staged: str, current_exe: str) -> None:
         f'move /Y "{staged}" "{current_exe}" >nul 2>&1\r\n'
         "if errorlevel 1 (\r\n"
         "    set /A _R+=1\r\n"
-        "    if %_R% LSS 15 (\r\n"
+        f"    if %_R% LSS {retries} (\r\n"
         "        timeout /t 1 /nobreak >nul\r\n"
         "        goto RETRY\r\n"
         "    )\r\n"
         # Give up — leave old exe in place; staged file remains for next try.
-        "    exit /B 1\r\n"
-        ")\r\n"
+        # A service is started again all the same, so it does not stay down.
+        + ("    goto START\r\n" if service else "    exit /B 1\r\n")
+        + ")\r\n"
+        ":START\r\n"
         # Start the new exe.  The _PYI* env vars were already stripped by
         # Python before spawning this cmd.exe, so the new process bootstraps
         # as a fresh oneFile extract rather than as a stale child.
-        f'start "" "{current_exe}"\r\n'
-        'del "%~f0"\r\n'
+        + relaunch
+        + 'del "%~f0"\r\n'
     )
     batch = os.path.join(tempfile.gettempdir(), "pacs_tool_update.bat")
     with open(batch, "w", encoding="utf-8") as f:
@@ -398,7 +411,20 @@ def _swap_windows(staged: str, current_exe: str) -> None:
         env=clean_env,
     )
     time.sleep(0.5)   # let cmd.exe start before we exit
+    if service:
+        import winservice
+        winservice.request_stop()
+        return
     os._exit(0)
+
+
+def _windows_service_name() -> str | None:
+    """The service name when running as a Windows service, else None."""
+    try:
+        import winservice
+    except ImportError:
+        return None
+    return winservice.service_name()
 
 
 def _swap_unix(staged: str, current_exe: str) -> None:
