@@ -114,11 +114,6 @@ def _run_server(args, parser=None, service=False):
             raise RuntimeError(message)
         parser.error(message)
 
-    # ── Import our Flask app and the SocketIO instance from server.py.
-    #    Done here, not at the top, so the commands above never start the
-    #    server's background services (log cleanup, SCP cleanup, …).
-    from web.server import app, socketio
-
     # ── Optional TLS: --cert and --key must be given together
     ssl_context = None
     if bool(args.cert) != bool(args.key):
@@ -128,24 +123,26 @@ def _run_server(args, parser=None, service=False):
             if not os.path.isfile(_tls_path):
                 _fail(f"TLS file not found: {_tls_path}")
         ssl_context = (args.cert, args.key)
-        # Only send the session cookie over HTTPS when TLS is active
-        app.config["SESSION_COOKIE_SECURE"] = True
 
     scheme = "https" if ssl_context else "http"
     # When binding to all interfaces (0.0.0.0) show localhost URL for convenience
     display_host = "localhost" if args.host in ("0.0.0.0", "::") else args.host
     url = f"{scheme}://{args.host}:{args.port}"
     display_url = f"{scheme}://{display_host}:{args.port}"
-    logger.info("PACS Admin Tool v%s (Web%s) starting on %s", APP_VERSION,
-                ", Windows service" if service else "", url)
 
     # ── Refuse to start a second copy on the same port
     existing = _detect_running_instance(args.host, args.port)
     if service and existing:
+        owner = None
+        if sys.platform == "win32":
+            from config.network import _windows_port_owner
+            owner = _windows_port_owner(args.port)
         raise RuntimeError(
             f"Port {args.port} is already in use"
             + (" by another PACS Admin Tool instance" if existing == "pacs" else "")
-            + "; the service cannot start.")
+            + (f" ({owner})" if owner else "")
+            + "; the service cannot start. Close the copy started by hand "
+              "(tray icon → Exit) or remove it from the Windows startup items.")
     if existing == "pacs":
         _notify("PACS Admin Tool",
                 f"PACS Admin Tool is already running at {display_url}.\n\n"
@@ -162,6 +159,17 @@ def _run_server(args, parser=None, service=False):
                 "port (--port, or web.port in config.json).",
                 error=True)
         sys.exit(1)
+
+    # ── Import our Flask app and the SocketIO instance from server.py.
+    #    Done here, after the checks above, so the server's background
+    #    services (DICOM receiver, anonymisation relay, cleanup, …) never
+    #    start in a copy that is about to give up because the port is taken.
+    from web.server import app, socketio
+    logger.info("PACS Admin Tool v%s (Web%s) starting on %s", APP_VERSION,
+                ", Windows service" if service else "", url)
+    if ssl_context:
+        # Only send the session cookie over HTTPS when TLS is active
+        app.config["SESSION_COOKIE_SECURE"] = True
 
     if not service:
         print(f"""

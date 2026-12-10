@@ -46,3 +46,87 @@ def address_allowed(address: str, networks: list) -> bool:
     if ip.version == 6 and ip.ipv4_mapped:
         ip = ip.ipv4_mapped
     return any(ip.version == net.version and ip in net for net in networks)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Explaining "could not listen" errors
+# ─────────────────────────────────────────────────────────────────────────────
+
+_WSAEACCES = 10013       # forbidden: held by another account, or reserved
+_WSAEADDRINUSE = 10048
+
+
+def _windows_port_owner(port: int) -> str | None:
+    """'name.exe (PID n)' of the process listening on TCP *port*, if found."""
+    import subprocess
+    no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True,
+                             text=True, errors="replace", timeout=10,
+                             creationflags=no_window).stdout
+    except Exception:
+        return None
+    pid = None
+    for line in out.splitlines():
+        parts = line.split()
+        if (len(parts) >= 5 and parts[3].upper() == "LISTENING"
+                and parts[1].rsplit(":", 1)[-1] == str(port)):
+            pid = parts[4]
+            break
+    if not pid:
+        return None
+    name = None
+    try:
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
+                             capture_output=True, text=True, errors="replace",
+                             timeout=10, creationflags=no_window).stdout
+        first = out.strip().splitlines()[0] if out.strip() else ""
+        if first.startswith('"'):
+            name = first.split('","')[0].strip('"')
+    except Exception:
+        pass
+    return f"{name} (PID {pid})" if name else f"PID {pid}"
+
+
+def _windows_port_reserved(port: int) -> bool:
+    """True when Windows has reserved *port* (excluded port range, e.g. Hyper-V)."""
+    import subprocess
+    try:
+        out = subprocess.run(
+            ["netsh", "interface", "ipv4", "show", "excludedportrange", "protocol=tcp"],
+            capture_output=True, text=True, errors="replace", timeout=10,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    except Exception:
+        return False
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+            if int(parts[0]) <= port <= int(parts[1]):
+                return True
+    return False
+
+
+def explain_listen_error(port: int, exc: BaseException) -> str:
+    """A readable reason why listening on *port* failed, with what to do.
+
+    On Windows, error 10013 ("access forbidden") when opening a listener
+    nearly always means that another program running under another user
+    account already listens on the port (for example a copy of PACS Admin
+    Tool started by hand next to the Windows service, or RSNA CTP), or that
+    Windows has reserved the port.
+    """
+    code = getattr(exc, "winerror", None)
+    if code not in (_WSAEACCES, _WSAEADDRINUSE):
+        return str(exc)
+    owner = _windows_port_owner(port)
+    if owner:
+        return (f"port {port} is already in use by {owner}. Stop that program "
+                "(or the other PACS Admin Tool instance), or choose another port.")
+    if code == _WSAEACCES and _windows_port_reserved(port):
+        return (f"port {port} is reserved by Windows (see: netsh interface ipv4 "
+                "show excludedportrange protocol=tcp). Choose another port.")
+    if code == _WSAEACCES:
+        return (f"Windows does not allow listening on port {port} ({exc}). "
+                "Usually another program running under another user account "
+                "uses the port, or security software blocks it.")
+    return f"port {port} is already in use ({exc})."
