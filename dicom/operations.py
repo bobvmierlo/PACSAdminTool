@@ -1066,12 +1066,18 @@ class SCPListener:
         # Equivalent to ae.start_server(block=False), but the sender check is
         # installed before the server thread starts accepting connections.
         self._ae = ae
-        self._server = ae.make_server(
-            ("", self.port),
-            evt_handlers=handlers,
-            ssl_context=ssl_context,
-            server_class=ThreadedAssociationServer,
-        )
+        try:
+            self._server = ae.make_server(
+                ("", self.port),
+                evt_handlers=handlers,
+                ssl_context=ssl_context,
+                server_class=ThreadedAssociationServer,
+            )
+        except OSError as exc:
+            from config.network import explain_listen_error
+            error = OSError(explain_listen_error(self.port, exc))
+            error.errno, error.winerror = exc.errno, getattr(exc, "winerror", None)
+            raise error from exc
         self._server.verify_request = verify_request
         ae._servers.append(self._server)   # server.shutdown() removes it again
         threading.Thread(target=self._server.serve_forever, daemon=True,
