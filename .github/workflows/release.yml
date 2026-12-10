@@ -175,7 +175,7 @@ jobs:
         run: pyinstaller pacs_web.spec
 
       - name: Upload executables to release
-        uses: softprops/action-gh-release@v3.0.4
+        uses: softprops/action-gh-release@v3.0.5
         with:
           files: |
             dist/PacsAdminTool.exe
