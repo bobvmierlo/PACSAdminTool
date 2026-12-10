@@ -1,5 +1,15 @@
 # Changelog
 
+## v3.8.0 — 2026-12-10
+
+### New — [#184](https://github.com/bobvmierlo/PACSAdminTool/pull/184)
+
+- **Run as a Windows service** — the web server can now be installed as a Windows service that starts automatically with Windows and restarts itself after a failure. Install it with `--install-service` (you are asked for administrator rights if needed) and remove it with `--uninstall-service`. Your data folder is kept when you remove it.
+- **Settings carry over** — by default the service uses the data folder of the user who installed it, so your settings, accounts and key lists stay the same. Host, port, certificate and data folder options given at install time are remembered by the service.
+- **Choose a data folder** — a new `--data-dir` option lets you choose where the app keeps its data.
+- **Updates work with the service** — the built-in updater stops the service, installs the new version and starts the service again.
+- When running as a service, start-up problems are reported to Windows and logged in the Event Viewer.
+
 ## v3.7.1 — 2026-11-30
 
 ### Improved — [#181](https://github.com/bobvmierlo/PACSAdminTool/pull/181)
