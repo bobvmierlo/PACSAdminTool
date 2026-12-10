@@ -45,6 +45,9 @@ all_hidden    = (
     + ['PIL', 'PIL.Image']
     + gdcm_hiddenimports + ['gdcm', 'numpy']
     + collect_submodules('dicom')
+    # Windows service support (winservice.py); pywin32 is Windows-only.
+    + (['win32timezone', 'win32serviceutil', 'win32service', 'win32event',
+        'servicemanager', 'pywintypes'] if sys.platform == 'win32' else [])
 )
 
 a = Analysis(

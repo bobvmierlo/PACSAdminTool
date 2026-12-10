@@ -117,7 +117,8 @@ def apply_update():
     if action == "restart":
         try:
             apply_update_and_restart()
-            # If we get here on Unix the exec failed; on Windows we exit above
+            # Reached when the exec failed (Unix), or as a Windows service,
+            # which now stops and is started again by the update script.
             return jsonify({"ok": True, "state": get_update_state()})
         except RuntimeError as exc:
             return jsonify({"ok": False, "error": str(exc)}), 400

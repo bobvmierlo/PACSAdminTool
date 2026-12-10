@@ -103,42 +103,16 @@ def _notify(title, message, error=False):
             pass
 
 
-if __name__ == "__main__":
-    import admin_cli
+def _run_server(args, parser=None, service=False):
+    """Start the web server; blocks until it stops.
 
-    # The Windows .exe has no console window; attach one when the user asked
-    # for help or an account-recovery command so the output can be seen.
-    _needs_console, _interactive = admin_cli.wants_console(sys.argv[1:])
-    if _needs_console:
-        admin_cli.ensure_console(_interactive)
-
-    # ── Load config so we can use web.host / web.port as defaults
-    from config.manager import load_config
-    _cfg_web = load_config().get("web", {})
-
-    # ── Parse command-line arguments so the user can customise host/port
-    #    CLI args override config.json values, which override built-in defaults.
-    parser = argparse.ArgumentParser(description="PACS Admin Tool Web Server")
-    parser.add_argument("--host", default=_cfg_web.get("host", "0.0.0.0"),
-        help="Host to listen on. Use 0.0.0.0 to allow network access (default: config or 0.0.0.0)")
-    parser.add_argument("--port", type=int, default=_cfg_web.get("port", 5000),
-        help="Port to listen on (default: config or 5000)")
-    parser.add_argument("--debug", action="store_true",
-        help="Enable Flask debug mode (auto-reloads on code changes)")
-    parser.add_argument("--cert", default=None,
-        help="Path to a TLS certificate (PEM). Enables HTTPS; requires --key.")
-    parser.add_argument("--key", default=None,
-        help="Path to the TLS private key (PEM) matching --cert.")
-    admin_cli.add_arguments(parser)
-    try:
-        args = parser.parse_args()
-    except SystemExit as exc:          # --help, or invalid arguments
-        admin_cli.finish(exc.code or 0)
-
-    # ── Account recovery commands run instead of the server
-    _cli_result = admin_cli.run(args)
-    if _cli_result is not None:
-        admin_cli.finish(_cli_result)
+    With *service* True there is nobody to show a dialog or tray icon to:
+    problems are raised instead, so the service reports a failure.
+    """
+    def _fail(message):
+        if service or parser is None:
+            raise RuntimeError(message)
+        parser.error(message)
 
     # ── Import our Flask app and the SocketIO instance from server.py.
     #    Done here, not at the top, so the commands above never start the
@@ -148,11 +122,11 @@ if __name__ == "__main__":
     # ── Optional TLS: --cert and --key must be given together
     ssl_context = None
     if bool(args.cert) != bool(args.key):
-        parser.error("--cert and --key must be provided together.")
+        _fail("--cert and --key must be provided together.")
     if args.cert:
         for _tls_path in (args.cert, args.key):
             if not os.path.isfile(_tls_path):
-                parser.error(f"TLS file not found: {_tls_path}")
+                _fail(f"TLS file not found: {_tls_path}")
         ssl_context = (args.cert, args.key)
         # Only send the session cookie over HTTPS when TLS is active
         app.config["SESSION_COOKIE_SECURE"] = True
@@ -162,16 +136,23 @@ if __name__ == "__main__":
     display_host = "localhost" if args.host in ("0.0.0.0", "::") else args.host
     url = f"{scheme}://{args.host}:{args.port}"
     display_url = f"{scheme}://{display_host}:{args.port}"
-    logger.info("PACS Admin Tool v%s (Web) starting on %s", APP_VERSION, url)
+    logger.info("PACS Admin Tool v%s (Web%s) starting on %s", APP_VERSION,
+                ", Windows service" if service else "", url)
 
     # ── Refuse to start a second copy on the same port
     existing = _detect_running_instance(args.host, args.port)
+    if service and existing:
+        raise RuntimeError(
+            f"Port {args.port} is already in use"
+            + (" by another PACS Admin Tool instance" if existing == "pacs" else "")
+            + "; the service cannot start.")
     if existing == "pacs":
         _notify("PACS Admin Tool",
                 f"PACS Admin Tool is already running at {display_url}.\n\n"
                 "Opening it in your browser. To restart it, first choose "
                 "Exit from its tray icon (or end PacsAdminToolWeb.exe in "
-                "Task Manager).")
+                "Task Manager), or restart the PACS Admin Tool service if it "
+                "runs as a Windows service.")
         webbrowser.open(display_url)
         sys.exit(0)
     if existing == "other":
@@ -182,7 +163,8 @@ if __name__ == "__main__":
                 error=True)
         sys.exit(1)
 
-    print(f"""
+    if not service:
+        print(f"""
   +--------------------------------------------------+
   |          PACS Admin Tool  -  Web Mode            |
   +--------------------------------------------------+
@@ -191,34 +173,36 @@ if __name__ == "__main__":
   +--------------------------------------------------+
 """)
 
-    # ── Start system tray icon (if available)
+    # ── Start system tray icon (if available). A service runs without a
+    #    desktop, so it never shows one.
     tray = None
-    try:
-        from tray import TrayIcon
-        from config.manager import APP_DIR
+    if not service:
+        try:
+            from tray import TrayIcon
+            from config.manager import APP_DIR
 
-        def _open_data_folder(icon, item):
-            import subprocess
-            os.makedirs(APP_DIR, exist_ok=True)
-            if sys.platform == "win32":
-                os.startfile(APP_DIR)
-            elif sys.platform == "darwin":
-                subprocess.Popen(["open", APP_DIR])
-            else:
-                subprocess.Popen(["xdg-open", APP_DIR])
+            def _open_data_folder(icon, item):
+                import subprocess
+                os.makedirs(APP_DIR, exist_ok=True)
+                if sys.platform == "win32":
+                    os.startfile(APP_DIR)
+                elif sys.platform == "darwin":
+                    subprocess.Popen(["open", APP_DIR])
+                else:
+                    subprocess.Popen(["xdg-open", APP_DIR])
 
-        tray = TrayIcon(
-            tooltip=f"PACS Admin Tool Web — {display_url}",
-            menu_items=[
-                ("Open in Browser", _open_browser(display_url)),
-                ("Open Data Folder", _open_data_folder),
-            ],
-            on_quit=_shutdown,
-        )
-        tray.start()
-    except Exception:
-        logger.debug("System tray not available; running without tray icon",
-                      exc_info=True)
+            tray = TrayIcon(
+                tooltip=f"PACS Admin Tool Web — {display_url}",
+                menu_items=[
+                    ("Open in Browser", _open_browser(display_url)),
+                    ("Open Data Folder", _open_data_folder),
+                ],
+                on_quit=_shutdown,
+            )
+            tray.start()
+        except Exception:
+            logger.debug("System tray not available; running without tray icon",
+                          exc_info=True)
 
     # socketio.run() is used instead of app.run() because Flask-SocketIO
     # needs to manage the server to support WebSocket connections.
@@ -226,7 +210,7 @@ if __name__ == "__main__":
         run_kwargs = dict(
             host=args.host,
             port=args.port,
-            debug=args.debug,
+            debug=args.debug and not service,
             allow_unsafe_werkzeug=True,   # needed for newer Werkzeug versions
         )
         if ssl_context:
@@ -235,3 +219,74 @@ if __name__ == "__main__":
     finally:
         if tray:
             tray.stop()
+
+
+if __name__ == "__main__":
+    import admin_cli
+    import winservice
+
+    # ── --data-dir must be applied before config.manager is imported
+    winservice.apply_data_dir_argument(sys.argv[1:])
+
+    # The Windows .exe has no console window; attach one when the user asked
+    # for help, an account-recovery command or a service command so the
+    # output can be seen.
+    _needs_console, _interactive = admin_cli.wants_console(sys.argv[1:])
+    if _needs_console or winservice.wants_console(sys.argv[1:]):
+        admin_cli.ensure_console(_interactive or "--elevated" in sys.argv[1:])
+
+    # ── Load config so we can use web.host / web.port as defaults
+    from config.manager import load_config
+    _cfg_web = load_config().get("web", {})
+
+    # ── Parse command-line arguments so the user can customise host/port
+    #    CLI args override config.json values, which override built-in defaults.
+    #    host/port default to None here so --install-service can tell which
+    #    options were given explicitly.
+    parser = argparse.ArgumentParser(description="PACS Admin Tool Web Server")
+    parser.add_argument("--host", default=None,
+        help="Host to listen on. Use 0.0.0.0 to allow network access (default: config or 0.0.0.0)")
+    parser.add_argument("--port", type=int, default=None,
+        help="Port to listen on (default: config or 5000)")
+    parser.add_argument("--debug", action="store_true",
+        help="Enable Flask debug mode (auto-reloads on code changes)")
+    parser.add_argument("--cert", default=None,
+        help="Path to a TLS certificate (PEM). Enables HTTPS; requires --key.")
+    parser.add_argument("--key", default=None,
+        help="Path to the TLS private key (PEM) matching --cert.")
+    parser.add_argument("--data-dir", default=None, metavar="FOLDER",
+        help="Folder for settings, logs, accounts and received files "
+             "(default: PACS_DATA_DIR or ~/.pacs_admin_tool).")
+    admin_cli.add_arguments(parser)
+    winservice.add_arguments(parser)
+    try:
+        args = parser.parse_args()
+    except SystemExit as exc:          # --help, or invalid arguments
+        admin_cli.finish(exc.code or 0)
+
+    # ── Account recovery commands run instead of the server
+    _cli_result = admin_cli.run(args)
+    if _cli_result is not None:
+        admin_cli.finish(_cli_result)
+
+    # ── Windows service install / uninstall
+    _svc_result = winservice.run_command(args, sys.argv[1:],
+                                         port_in_use=_detect_running_instance)
+    if _svc_result is not None:
+        admin_cli.finish(_svc_result)
+
+    # ── Fill in host/port from config.json when not given
+    if args.host is None:
+        args.host = _cfg_web.get("host", "0.0.0.0")
+    if args.port is None:
+        args.port = _cfg_web.get("port", 5000)
+
+    # ── Started by the Windows Service Control Manager
+    if args.run_as_service:
+        _code = winservice.host_service(
+            args.service_name, lambda: _run_server(args, service=True))
+        logging.shutdown()
+        # The web server's threads do not stop on their own.
+        os._exit(_code)
+
+    _run_server(args, parser)
