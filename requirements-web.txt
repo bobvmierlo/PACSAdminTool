@@ -17,7 +17,7 @@ pillow>=13.0.0
 python-gdcm~=3.2
 
 # HL7
-hl7~=0.4
+hl7~=0.5
 
 # Web server
 flask~=3.1

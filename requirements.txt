@@ -17,7 +17,7 @@ numpy~=2.5
 python-gdcm~=3.2
 
 # HL7
-hl7~=0.4
+hl7~=0.5
 
 # Web server (web version only)
 flask~=3.1
