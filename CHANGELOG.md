@@ -1,5 +1,21 @@
 # Changelog
 
+## v3.9.0 — 2026-12-22
+
+### New — [#188](https://github.com/bobvmierlo/PACSAdminTool/pull/188)
+
+- **Study Diagnosis** — a new tab that explains why a study does not transfer, export or forward completely, and what you can do about it. Start it with **Diagnose selected** on the C-FIND tab, or enter an archive and a Study UID or accession number.
+- **Find the faulty images** — the study is retrieved with C-GET or C-MOVE and every object is checked for damage, missing frames, unreadable tags and wrong identifiers. Missing objects are requested one by one to show which ones fail and why.
+- **Images versus frames** — shows the number of objects next to the number of frames, so you can see whether images are really missing or only counted differently.
+- **Test the receiver** — optionally checks which image types the receiving system accepts, without sending any images.
+- **Compare archives** — optionally shows which objects of another archive, such as the original source, never arrived.
+- **Diagnosis report** — download the outcome as a text report and an object list for your vendor. They contain no patient name or ID, but do contain the Study UID.
+
+### Improved — [#185](https://github.com/bobvmierlo/PACSAdminTool/pull/185)
+
+- **Clearer message when a port is in use** — on Windows, when the DICOM receiver, a relay pipeline or the web server cannot open its port, the message now names the program using it or says that Windows has reserved the port.
+- **No interference from a second copy** — a copy of the app that cannot start because its web port is taken no longer tries to open the receiver and relay ports.
+
 ## v3.8.0 — 2026-12-10
 
 ### New — [#184](https://github.com/bobvmierlo/PACSAdminTool/pull/184)
