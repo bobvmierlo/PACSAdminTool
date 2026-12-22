@@ -17,6 +17,9 @@
   // Build AE selector widgets for every tab that needs one
   [
     ["ae-cfind",  "cfind"],
+    ["ae-diag",   "diag"],
+    ["ae-diag-target",    "diag-target"],
+    ["ae-diag-reference", "diag-reference"],
     ["ae-cstore", "cstore"],
     ["ae-dmwl",   "dmwl"],
     ["ae-commit", "commit"],

@@ -32,7 +32,8 @@
     "logs": "Logs",
     "dicomweb": "DICOMweb",
     "validator": "DICOM Validator",
-    "uid_remap": "UID Remapper"
+    "uid_remap": "UID Remapper",
+    "diagnose": "Study Diagnosis"
   },
   "common": {
     "preset": "Preset:",
@@ -415,7 +416,9 @@
     "body_dicomweb": "DICOM PS3.18 RESTful web services — an HTTP-based alternative to C-FIND / C-STORE / C-MOVE.\n\n─── Connecting to your PACS ─────────────────────────────────────\nEnter the DICOMweb base URL for your PACS server (e.g. Sectra IDS7, Agfa IMPAX,\nOrthanc, dcm4chee, Horos, etc.) and select the appropriate authentication type.\nClick 'Test Connection' to verify reachability before running queries.\nSave the configuration as a named preset so you don't have to re-enter it.\n\nFor Sectra IDS7: check the Sectra admin console under Web Services for the\nDICOMweb base URL (typically https://<host>/dicomweb or https://<host>/IDS7/dicomweb).\nUse Basic Auth with a service account, or Bearer Token if your site uses OAuth.\n\n─── Authentication types ────────────────────────────────────────\n• None — plain HTTP/HTTPS, no credentials (e.g. local Orthanc dev instance)\n• Basic — HTTP Basic Auth: username + password (most common)\n• Bearer Token — OAuth 2.0 / API key in the Authorization header\n\n─── Sub-tabs ────────────────────────────────────────────────────\n• QIDO-RS — Query studies, series, or instances by DICOM attributes\n• STOW-RS — Upload .dcm files to the server (multipart POST)\n• WADO-RS — Retrieve instances; response packaged as a downloadable ZIP\n\n─── Presets ─────────────────────────────────────────────────────\nSave frequently-used server configurations as named presets.\nSystem presets are shared with all users; My Presets are personal.\nThis tab is only visible when 'Show advanced tabs' is enabled in\nMy Preferences (Settings tab) or via the '▸ Advanced' button.",
     "body_validator": "Validate a DICOM file against the DICOM standard and identify conformance issues.\n\n─── What it checks ──────────────────────────────────────────\nFile Meta Information (Group 0002)\n  • Transfer Syntax UID present and valid format\n  • MediaStorageSOPClassUID and MediaStorageSOPInstanceUID present\n  • Cross-check between File Meta and dataset-level UIDs\n\nCore Identifiers\n  • SOPClassUID (0008,0016) — Type 1 required\n  • SOPInstanceUID (0008,0018) — Type 1 required\n  • StudyInstanceUID (0020,000D) — Type 1 required\n  • SeriesInstanceUID (0020,000E) — Type 1 required\n  • Modality (0008,0060) — Type 1 required\n  • All UIDs validated against DICOM UID format rules\n  • UID uniqueness (Study/Series/SOP collision detection)\n  • Retired SOP Class detection\n\nPatient Module\n  • PatientName (0010,0010) — Type 2\n  • PatientID (0010,0020) — Type 2\n  • PatientBirthDate, PatientSex — Type 2\n\nGeneral Study Module\n  • StudyDate (0008,0020) — Type 2\n  • AccessionNumber (0008,0050) — Type 2\n  • ReferringPhysicianName (0008,0090) — Type 2\n\nPixel Data (image SOP classes only)\n  • Pixel Data presence consistent with BitsAllocated\n  • BitsStored must not exceed BitsAllocated\n  • HighBit = BitsStored - 1 check\n  • Rows and Columns present\n  • PixelSpacing present for CT/MR/PET/NM\n  • PhotometricInterpretation present\n\nGeneral\n  • SpecificCharacterSet — recommended for non-ASCII names\n  • Private tag inventory (informational)\n\n─── Severity levels ─────────────────────────────────────────\n  Error    The file violates a MUST requirement. Most PACS and viewer\n           software will reject or mishandle this file.\n  Warning  The file violates a SHOULD requirement or contains an\n           unusual value. File will likely work but may cause issues\n           on some systems.\n  Info     Advisory finding — file is valid but something is worth\n           noting (private tags, missing Type 2 optional tags, etc.).\n\n─── Tips ────────────────────────────────────────────────────\n• A clean validation (no errors) does not guarantee every PACS will\n  accept the file — vendor-specific requirements may apply.\n• For images with burned-in PHI, use the Anonymizer tab after validation.\n• Use the DICOM Inspector tab to examine all tags in detail.",
     "section_uid_remap": "UID Remapper",
-    "body_uid_remap": "Generate fresh Study / Series / Instance UIDs for a batch of DICOM files.\n\n─── Why you need this ──────────────────────────────────────────\nMost PACS systems silently reject a C-STORE when the StudyInstanceUID already\nexists in their database. The UID Remapper solves this by creating brand-new\nUIDs while preserving all other tag content and internal referential integrity\n(all files in the same original study get the same new StudyInstanceUID, etc.).\n\n─── Workflow ───────────────────────────────────────────────────\n1. Select one or more DICOM files (all from the same study/series if\n   you want consistent UID re-mapping across files).\n2. Choose the Remap level:\n   • Study only — only StudyInstanceUID is replaced.\n   • Study + Series — Study + SeriesInstanceUID.\n   • Study + Series + Instance — all three UIDs replaced (safest option).\n3. Optionally set a custom UID prefix (default: 2.25. — UUID-based root).\n4. Click Preview to see the old → new UID mapping before committing.\n5. Click Download Remapped ZIP to get the modified DICOM files.\n6. C-STORE the remapped files using the C-STORE tab or DICOMweb STOW-RS.\n\n─── Notes ──────────────────────────────────────────────────────\n• The UID prefix '2.25.' followed by a UUID integer is a DICOM-conformant\n  way to generate globally unique UIDs without a registered root.\n• MediaStorageSOPInstanceUID in the file meta group is also updated when\n  remapping at instance level."
+    "body_uid_remap": "Generate fresh Study / Series / Instance UIDs for a batch of DICOM files.\n\n─── Why you need this ──────────────────────────────────────────\nMost PACS systems silently reject a C-STORE when the StudyInstanceUID already\nexists in their database. The UID Remapper solves this by creating brand-new\nUIDs while preserving all other tag content and internal referential integrity\n(all files in the same original study get the same new StudyInstanceUID, etc.).\n\n─── Workflow ───────────────────────────────────────────────────\n1. Select one or more DICOM files (all from the same study/series if\n   you want consistent UID re-mapping across files).\n2. Choose the Remap level:\n   • Study only — only StudyInstanceUID is replaced.\n   • Study + Series — Study + SeriesInstanceUID.\n   • Study + Series + Instance — all three UIDs replaced (safest option).\n3. Optionally set a custom UID prefix (default: 2.25. — UUID-based root).\n4. Click Preview to see the old → new UID mapping before committing.\n5. Click Download Remapped ZIP to get the modified DICOM files.\n6. C-STORE the remapped files using the C-STORE tab or DICOMweb STOW-RS.\n\n─── Notes ──────────────────────────────────────────────────────\n• The UID prefix '2.25.' followed by a UUID integer is a DICOM-conformant\n  way to generate globally unique UIDs without a registered root.\n• MediaStorageSOPInstanceUID in the file meta group is also updated when\n  remapping at instance level.",
+    "section_diagnose": "Study Diagnosis",
+    "body_diagnose": "Find out why a study does not transfer, export or forward completely.\n\n─── How to use ──────────────────────────────────────────────\n1. Look the study up in C-FIND / Q-R, tick it and click Diagnose selected.\n   Or enter the archive and the Study UID or accession number here.\n2. Optionally enter the receiver (for example a teleradiology gateway).\n   The tool asks it which object types it accepts, but sends nothing.\n3. Optionally enter another archive, such as the system the study came from,\n   to see whether objects were lost on the way.\n4. Start the diagnosis and read the conclusion.\n\n─── What it does ────────────────────────────────────────────\n  • Lists every object in the study with C-FIND\n  • Retrieves the study with C-GET or C-MOVE, keeping damage intact\n  • Requests missing objects one by one to find the exact culprit\n  • Checks each object: damaged or missing frames, wrong UIDs, unreadable tags\n  • Finds vendor-specific SOP classes and unusual compression\n\n─── Images, objects and frames ──────────────────────────────\nA moving image is one DICOM object with many frames. An echo with 46 objects\ncan easily have 1,600 frames. A PACS may show 1,600 images while a transfer\ncorrectly reports 46. The diagnosis shows both numbers.\n\n─── Tips ────────────────────────────────────────────────────\n• C-GET needs no setup, but not every archive supports it. For C-MOVE the\n  archive must know the AE title, address and port of this tool. If the DICOM\n  Receiver is running, it is used and keeps working for other senders.\n• The receiver may treat this tool differently from your PACS, because many\n  systems have settings per sender.\n• The report contains no patient name or ID, but it does contain the Study UID."
   },
   "dashboard": {
     "services": "Services",
@@ -1284,5 +1287,412 @@
     "rules_restore_title": "Restore standard rules",
     "rules_restore_msg": "These standard rules are not in the list in their original form (deleted, or changed by you). They are added at the bottom:\n\n{list}",
     "rules_restore_btn": "Add"
+  },
+  "diagnose": {
+    "title": "Study Diagnosis",
+    "intro": "Find out why a study does not transfer or export completely. The tool lists the study object by object, retrieves it, checks every object and explains what it found. The study itself is not changed and the retrieved copies are deleted right after checking.",
+    "source": "Archive to examine",
+    "study": "Study",
+    "study_uid": "Study UID",
+    "accession": "or Accession number",
+    "method": "Retrieve with",
+    "method_get": "C-GET (no setup on the archive needed)",
+    "method_move": "C-MOVE (the archive must know this tool as a destination)",
+    "method_none": "Do not retrieve, only query",
+    "use_target": "Test the receiver too: does it accept this study? Nothing is sent.",
+    "use_reference": "Compare with another archive, for example the original source",
+    "start": "Start diagnosis",
+    "cancel": "Stop",
+    "need_study": "Enter a Study UID or accession number.",
+    "busy": "Another diagnosis is still running. Try again when it is finished.",
+    "lost": "The diagnosis is no longer available, probably because the server restarted.",
+    "from_cfind": "Diagnose selected",
+    "pick_one": "Select exactly one study.",
+    "phase_start": "Starting…",
+    "phase_query": "Listing objects… series {done} of {total}",
+    "phase_reference": "Comparing with the other archive…",
+    "phase_retrieve": "Retrieving… {done} of {total} objects",
+    "phase_retry": "Requesting missing objects one by one… {done} of {total}",
+    "phase_inspect": "Checking objects… {done} of {total}",
+    "phase_target": "Testing the receiver…",
+    "cancelled": "Diagnosis stopped.",
+    "failed": "Diagnosis failed: {error}",
+    "conclusion": "Conclusion",
+    "verdict_error": "Most likely cause",
+    "verdict_warning": "Possible cause",
+    "verdict_info": "No fault found in this study",
+    "n_announced": "Announced by archive",
+    "n_listed": "Objects listed",
+    "n_frames": "Frames in total",
+    "n_received": "Objects retrieved",
+    "n_reference": "Objects on other archive",
+    "untested": "{n} missing objects were not requested separately, because earlier ones kept failing in the same way.",
+    "findings_title": "Findings",
+    "what_to_do": "What to do:",
+    "examples": "Object UIDs (first {n})",
+    "groups_title": "Object types in this study",
+    "objects_title": "Objects with a problem",
+    "objects_more": "The first {n} are shown; the CSV has more.",
+    "col_sop": "SOP class",
+    "col_ts": "Transfer syntax",
+    "col_objects": "Objects",
+    "col_frames": "Frames",
+    "col_received": "Retrieved",
+    "col_damaged": "Faulty",
+    "col_target": "Receiver",
+    "col_uid": "SOP Instance UID",
+    "col_state": "Retrieve",
+    "col_issues": "Problems",
+    "col_what": "What",
+    "col_count": "Number",
+    "col_announced": "Announced",
+    "col_answer": "Answer from archive",
+    "private": "private",
+    "report": "Download report",
+    "csv": "Download object list (CSV)",
+    "report_privacy": "Contains no patient name or ID, but it does contain the Study UID.",
+    "target_accepted": "accepted",
+    "target_refused": "refused",
+    "target_refused_video": "video format refused",
+    "target_convert": "only after decompression",
+    "target_unknown_syntax": "type accepted, compression unknown",
+    "severity_error": "Error",
+    "severity_warning": "Warning",
+    "severity_info": "Info",
+    "status": {
+      "received": "retrieved",
+      "retry": "only on its own",
+      "not_tested": "not tried",
+      "NOT_TESTED": "not tried separately",
+      "NOT_SENT": "reports success but sends nothing",
+      "ABORTED": "archive breaks the connection",
+      "TIMEOUT": "no answer in time",
+      "NO_RESPONSE": "no answer",
+      "BAD_IDENTIFIER": "unreadable answer",
+      "NO_ASSOCIATION": "no connection",
+      "0110": "processing failure",
+      "0122": "SOP class not supported",
+      "0124": "not authorised",
+      "0000": "success",
+      "A700": "out of resources",
+      "A701": "out of resources: cannot count matches",
+      "A702": "out of resources: cannot send",
+      "A801": "destination unknown",
+      "A900": "request does not match",
+      "B000": "partly failed",
+      "FE00": "cancelled",
+      "Cxxx": "unable to process"
+    },
+    "issues": {
+      "unreadable": "unreadable",
+      "truncated_element": "cut off",
+      "bad_element": "unreadable tag",
+      "no_pixel_data": "no image data",
+      "no_dimensions": "no dimensions",
+      "pixel_description": "incomplete image description",
+      "pixel_data_short": "image data incomplete",
+      "not_encapsulated": "wrong compression label",
+      "broken_encapsulation": "damaged structure",
+      "missing_frames": "frames missing",
+      "damaged_frames": "damaged frames",
+      "decode_failed": "cannot be decompressed",
+      "missing_uid": "UID missing",
+      "invalid_uid": "invalid UID",
+      "uid_mismatch": "contradictory UID",
+      "conformance": "breaks DICOM standard",
+      "invalid_value": "value not allowed"
+    },
+    "findings": {
+      "source_unreachable": {
+        "title": "Cannot connect to {ae}",
+        "text": "No DICOM connection could be made to {ae} at {host}:{port}.",
+        "advice": "Check the address, port and firewall, and test with C-ECHO."
+      },
+      "source_rejected": {
+        "title": "{ae} refuses the connection",
+        "text": "{ae} answered but rejected the association: {detail}.",
+        "advice": "Usually the AE title of this tool is not registered there, or the called AE title is wrong."
+      },
+      "source_no_contexts": {
+        "title": "{ae} does not allow queries",
+        "text": "{ae} accepted the connection but not the Study Root C-FIND service.",
+        "advice": "Check that this is the Query/Retrieve AE of the archive and that this tool may query it."
+      },
+      "study_not_found": {
+        "title": "Study not found on {ae}",
+        "text": "{ae} returned no study for this Study UID or accession number.",
+        "advice": "Check the number, or whether the study is still being imported or has already been removed."
+      },
+      "multiple_studies": {
+        "title": "{n} studies share this accession number",
+        "text": "A diagnosis covers one study at a time.",
+        "advice": "Look the study up in C-FIND / Q-R and start the diagnosis from there."
+      },
+      "query_failed": {
+        "title": "Query failed at {level} level",
+        "text": "The archive answered the C-FIND at {level} level with status {status}, so the list of objects may be incomplete.",
+        "advice": "Ask the archive's vendor what this status means in its log."
+      },
+      "no_image_query": {
+        "title": "The archive lists no individual objects",
+        "text": "C-FIND at IMAGE level returned nothing, so it cannot be determined which objects are missing.",
+        "advice": "Check whether the archive supports IMAGE level queries for this AE title."
+      },
+      "frames_not_objects": {
+        "title": "{objects} objects contain {frames} frames",
+        "text": "Moving images are stored as one DICOM object with many frames. This study has {objects} objects with {frames} frames in total. A viewer may show the number of frames as the number of images, while a transfer counts objects.",
+        "advice": "If the other system received {objects} objects, nothing is missing, even if the PACS shows about {frames} images."
+      },
+      "count_is_frames": {
+        "title": "The archive counts frames as images",
+        "text": "The archive announces {announced} images for the study, but lists {listed} objects. The first number matches the number of frames ({frames}), not the number of objects.",
+        "advice": "No action needed: compare the number of objects, not the number of images."
+      },
+      "count_mismatch": {
+        "title": "The archive contradicts itself: {announced} announced, {listed} listed",
+        "text": "At study level the archive announces {announced} objects, but it lists only {listed} of them individually. Its database may not match what is really stored, or it hides objects it cannot deliver.",
+        "advice": "Ask the archive's vendor to check the consistency of this study."
+      },
+      "duplicate_uids": {
+        "title": "{n} SOP Instance UIDs are used more than once",
+        "text": "Every object must have its own SOP Instance UID. Receivers keep only one of the objects with the same UID, or refuse the others.",
+        "advice": "Have the source system send the study again with correct UIDs."
+      },
+      "not_online": {
+        "title": "{n} of {total} objects are not directly available",
+        "text": "The archive reports them as {states}. They must be fetched from slower storage first, and a transfer may time out meanwhile.",
+        "advice": "Recall the study in the archive and try again afterwards."
+      },
+      "private_sop": {
+        "title": "{n} of {total} objects have a vendor-specific SOP class",
+        "text": "These objects are in a format only the vendor itself understands, such as raw 3D or measurement data. Many systems skip or refuse them, and some abort the whole transfer or export.",
+        "advice": "Leave them out when forwarding or exporting, or have the source system send only the standard images. Test the receiver below to see whether it accepts them."
+      },
+      "missing_vs_reference": {
+        "title": "{n} of {total} objects never reached this archive",
+        "text": "{ae} has {total} objects in this study; {n} of them are not in the examined archive.",
+        "advice": "The problem is in the step from {ae} to this archive. Check the import log and retrieve the study again."
+      },
+      "extra_vs_reference": {
+        "title": "{n} objects do not exist on {ae}",
+        "text": "They were added later, or received a new UID on import.",
+        "advice": "Usually harmless, for example presentation states made in the PACS."
+      },
+      "reference_equal": {
+        "title": "All {total} objects of {ae} are present",
+        "text": "Nothing was lost between {ae} and the examined archive.",
+        "advice": ""
+      },
+      "reference_failed": {
+        "title": "Could not compare with {ae}",
+        "text": "The list of objects could not be obtained: {detail}.",
+        "advice": ""
+      },
+      "reference_no_study": {
+        "title": "{ae} does not know this study",
+        "text": "The study was not found there by its Study UID. It may have been given a new UID on import.",
+        "advice": "Look it up on {ae} by patient or accession number and compare the Study UID."
+      },
+      "receiver_failed": {
+        "title": "Could not receive the study",
+        "text": "The listener needed for C-MOVE could not be started: {detail}",
+        "advice": "Free the port, or use C-GET."
+      },
+      "local_storage_failed": {
+        "title": "This tool could not store {n} objects",
+        "text": "Saving failed on this server ({detail}), so the result is incomplete.",
+        "advice": "Check free disk space on the server running this tool and repeat the diagnosis."
+      },
+      "retrieve_not_supported": {
+        "title": "The archive does not allow {method}",
+        "text": "It accepted the connection but not the {method} service, so the objects themselves were not examined.",
+        "advice": "Repeat the diagnosis with the other retrieve method."
+      },
+      "retrieve_no_association": {
+        "title": "No connection for {method}",
+        "text": "Querying worked, but the connection for {method} failed: {detail}.",
+        "advice": "Check whether this tool may retrieve from the archive, or try the other retrieve method."
+      },
+      "move_destination_unknown": {
+        "title": "{source} does not know {ae}",
+        "text": "For C-MOVE the archive must know the address and port of this tool. It does not, so the objects were not examined.",
+        "advice": "Register {ae} with the address and port of this tool as a destination on {source}, or use C-GET."
+      },
+      "move_nothing_arrived": {
+        "title": "{source} never connected to deliver the study",
+        "text": "The C-MOVE was answered with status {status}, but no connection came in for {ae}.",
+        "advice": "Check the address and port registered for {ae} on {source}, the firewall, and the allowed senders in the settings of this tool."
+      },
+      "refused_by_us": {
+        "title": "This tool refused some object types",
+        "text": "The archive offered these object types in an encoding this tool does not accept. Their absence below says nothing about the objects.",
+        "advice": "Report this as a shortcoming of this tool."
+      },
+      "source_refuses_class": {
+        "title": "The archive does not deliver {n} objects over C-GET",
+        "text": "During negotiation it declined these SOP classes, so it cannot send the objects at all.",
+        "advice": "Repeat with C-MOVE to see whether that does deliver them. If not, the archive does not support these SOP classes."
+      },
+      "retrieve_failed": {
+        "title": "Retrieving the whole study breaks off",
+        "text": "{method} ended with {status} after {received} of {total} objects. {comment}",
+        "advice": "Any system that retrieves or forwards the whole study can hit the same problem. The objects that also fail on their own are the likely culprits."
+      },
+      "objects_not_delivered": {
+        "title": "The archive cannot deliver {n} of {total} objects",
+        "text": "They are listed in the archive's database but did not arrive, not even when requested one by one. The table shows what the archive answered.",
+        "advice": "The stored files are probably missing, damaged or not supported by the archive itself. Give the vendor the UIDs from the report, or import the study again from the source."
+      },
+      "fewer_received": {
+        "title": "Only {received} of {total} objects arrived",
+        "text": "The archive announces {total} objects but delivered {received}. It may count frames as images; see the number of frames.",
+        "advice": "Compare with the number of objects in the source system."
+      },
+      "only_individually": {
+        "title": "{n} objects only arrive when requested separately",
+        "text": "They were missing after retrieving the whole study with {method}, but are fine on their own. Another object or a time limit breaks the bulk transfer.",
+        "advice": "Look at the objects that failed. Forwarding per series can be a workaround."
+      },
+      "unlisted_objects": {
+        "title": "{n} objects arrived that the archive does not list",
+        "text": "The identifiers in the archive's database differ from those it sends.",
+        "advice": "Ask the archive's vendor to check the consistency of this study."
+      },
+      "retrieved_completely": {
+        "title": "All {n} objects were retrieved",
+        "text": "The archive delivered the complete study over {method}.",
+        "advice": "If forwarding still fails, the cause is between the archive and the receiver. Test the receiver as well."
+      },
+      "unreadable": {
+        "title": "{n} of {total} objects are unreadable",
+        "text": "What the archive sent is not a valid DICOM object.",
+        "advice": "The stored files are damaged. Import them again from the source."
+      },
+      "truncated_element": {
+        "title": "{n} of {total} objects are cut off",
+        "text": "The data ends in the middle of an element.",
+        "advice": "The stored files are damaged. Import them again from the source."
+      },
+      "bad_element": {
+        "title": "{n} of {total} objects have elements that cannot be read",
+        "text": "The content of these tags does not match their data type. Strict systems refuse the object or stop the export.",
+        "advice": "Report the tags to the vendor of the system that made the images. Correcting or removing them can be a workaround."
+      },
+      "no_pixel_data": {
+        "title": "{n} of {total} image objects contain no image",
+        "text": "The description of the image is there, but the pixel data is missing or empty.",
+        "advice": "Import these objects again from the source."
+      },
+      "no_dimensions": {
+        "title": "{n} of {total} images have no dimensions",
+        "text": "Rows or Columns is missing or zero, so no system can display or convert the image.",
+        "advice": "Import these objects again from the source or report them to its vendor."
+      },
+      "pixel_description": {
+        "title": "{n} of {total} images are described incompletely",
+        "text": "Tags needed to interpret the pixel data are missing or wrong.",
+        "advice": "Import these objects again from the source or report them to its vendor."
+      },
+      "pixel_data_short": {
+        "title": "{n} of {total} images are incomplete",
+        "text": "There is less pixel data than the dimensions and number of frames require.",
+        "advice": "The objects were cut off when stored or transferred. Import them again from the source."
+      },
+      "not_encapsulated": {
+        "title": "{n} of {total} images are labelled with the wrong compression",
+        "text": "The transfer syntax says the image is compressed, but the pixel data is not stored that way.",
+        "advice": "The archive labels these objects wrongly. Report this to its vendor."
+      },
+      "broken_encapsulation": {
+        "title": "{n} of {total} compressed images have a damaged structure",
+        "text": "The compressed frames cannot be separated from each other.",
+        "advice": "Import these objects again from the source."
+      },
+      "missing_frames": {
+        "title": "{n} of {total} loops have missing frames",
+        "text": "The object announces more frames than it contains. Systems that convert or export it will fail.",
+        "advice": "Import these objects again from the source."
+      },
+      "damaged_frames": {
+        "title": "{n} of {total} objects have damaged frames",
+        "text": "One or more compressed frames are cut off or do not start as they should.",
+        "advice": "Import these objects again from the source."
+      },
+      "decode_failed": {
+        "title": "{n} of {total} images cannot be decompressed",
+        "text": "The structure is right, but the first or last frame could not be decompressed. A system that converts images will fail on them.",
+        "advice": "Open these images in the PACS viewer. If they do not display either, import them again from the source."
+      },
+      "missing_uid": {
+        "title": "{n} of {total} objects lack a required identifier",
+        "text": "Without these UIDs no system can store the object properly.",
+        "advice": "Report this to the vendor of the source system."
+      },
+      "invalid_uid": {
+        "title": "{n} of {total} objects have an invalid UID",
+        "text": "A UID may only contain digits and dots, has at most 64 characters and no part with a leading zero. Strict receivers refuse these objects.",
+        "advice": "Report this to the vendor of the source system. The UID Remapper can be a workaround."
+      },
+      "uid_mismatch": {
+        "title": "{n} of {total} objects contradict their own identification",
+        "text": "The UID inside the object differs from the one the archive uses for it. Receivers refuse such objects or file them under another study.",
+        "advice": "Ask the archive's vendor to repair this study, or import it again from the source."
+      },
+      "conformance": {
+        "title": "{n} of {total} objects break the DICOM standard",
+        "text": "Required information is missing or contradictory. Tolerant systems accept this, strict ones do not.",
+        "advice": "Use the DICOM Validator on one of these objects for the details."
+      },
+      "invalid_value": {
+        "title": "{n} of {total} objects have values that break the rules",
+        "text": "These tags hold a value that is too long or has forbidden characters. Most systems tolerate this; strict exports can fail on it.",
+        "advice": "Relevant if no clearer cause is listed."
+      },
+      "multiple_patients": {
+        "title": "The study contains objects of {n} different patient IDs",
+        "text": "Receivers may refuse the study or split it over patients.",
+        "advice": "Correct the patient data in the archive before forwarding anything."
+      },
+      "large_objects": {
+        "title": "{n} objects are very large",
+        "text": "The largest is {gb} GB. Some systems have a size limit or run out of time or memory.",
+        "advice": "Ask the receiver for its limits."
+      },
+      "target_unreachable": {
+        "title": "Receiver {ae} could not be tested",
+        "text": "No DICOM connection could be made to {host}:{port}.",
+        "advice": "Check whether this tool may connect to it. The archive itself may well have access."
+      },
+      "target_rejected": {
+        "title": "Receiver {ae} rejects this tool",
+        "text": "It rejected the association: {detail}. That says nothing yet about the study.",
+        "advice": "Have {local} added as a known sender on {ae} and repeat the test."
+      },
+      "target_nothing_to_test": {
+        "title": "Receiver {ae} was not tested",
+        "text": "It is not known which SOP classes the study contains.",
+        "advice": ""
+      },
+      "target_refuses_class": {
+        "title": "{ae} refuses {n} of {total} objects because of their SOP class",
+        "text": "{ae} does not accept these object types at all, so at most {left} objects can arrive there. Some senders stop completely at the first refusal.",
+        "advice": "Ask the administrator of {ae} to enable these SOP classes, or leave these objects out when forwarding."
+      },
+      "target_refuses_video": {
+        "title": "{ae} refuses {n} of {total} videos",
+        "text": "{ae} does not accept this video format, and video cannot be sent uncompressed instead.",
+        "advice": "Ask the administrator of {ae} to enable this transfer syntax."
+      },
+      "target_needs_conversion": {
+        "title": "{n} of {total} objects must be decompressed for {ae}",
+        "text": "{ae} accepts the object types, but not in this compression. The sender has to decompress them first. If it cannot or will not, these objects do not arrive.",
+        "advice": "Enable this transfer syntax on {ae}, or let the archive convert to Explicit VR Little Endian when sending."
+      },
+      "target_accepts_all": {
+        "title": "{ae} accepts all object types in this study",
+        "text": "All {total} objects match what {ae} says it accepts. Nothing was actually sent.",
+        "advice": "The receiver can still refuse an object because of its content; its log will show that."
+      }
+    }
   }
 }

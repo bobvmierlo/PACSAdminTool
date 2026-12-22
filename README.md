@@ -17,6 +17,7 @@ Can also be run locally with Python and pip, or deployed as a Docker container.
 |-----|--------------|
 | **Dashboard** | AE connectivity health check (batch C-ECHO all presets at once), service status, recent audit activity |
 | **C-FIND / Q-R** | Patient/Study/Series/Image level C-FIND with query builder; multi-select results with checkboxes; bulk C-MOVE or C-GET retrieve |
+| **Study Diagnosis** | Find out why a study does not transfer or export completely: lists it object by object, retrieves it (C-GET or C-MOVE), requests missing objects one by one, checks every object for damage, and tests which object types the intended receiver accepts; ends in a plain-language conclusion and a downloadable report |
 | **C-STORE** | Send single files or entire folder trees to any Storage SCP; presentation contexts are negotiated from the files, so compressed and video (MPEG-2 / MPEG-4 AVC / HEVC) instances are sent in their own transfer syntax |
 | **DICOM Receiver** | Embedded DICOM SCP — receive C-STORE and C-ECHO; auto-saves files; inspect tags or delete files per-row; auto-purges files older than 24 h |
 | **DMWL** | Full Modality Worklist query with export to CSV |
@@ -467,6 +468,22 @@ Two sub-tabs in one panel — no PACS connection required.
 - Results table shows every tag with its status: **Changed** / **Only in A** / **Only in B** / **Identical**
 - Toggle "Show differences only" to filter out identical tags
 - Colour-coded rows: yellow = changed, red-tint = only in A, green-tint = only in B
+
+### Study Diagnosis
+Explains why a study arrives incompletely or cannot be exported or forwarded. Start it with **Diagnose selected** on the C-FIND tab, or enter an archive and a Study UID / accession number.
+
+| Step | What it tells you |
+|------|-------------------|
+| Query (C-FIND) | Announced versus listed objects, **objects versus frames** (one echo loop is one object with many frames), vendor-specific SOP classes, objects on offline storage |
+| Compare *(optional)* | Which objects of another archive, such as the original source, never arrived |
+| Retrieve (C-GET / C-MOVE) | Which objects the archive cannot deliver; missing objects are requested one by one, so the status code belongs to a specific object |
+| Check | Cut-off or damaged images, missing frames, unreadable tags, wrong, missing or duplicate UIDs, conformance errors |
+| Test receiver *(optional)* | Which SOP classes and transfer syntaxes the receiver accepts. This is association negotiation only: **no images are sent** |
+
+- Retrieved copies are deleted right after they are checked, and the study itself is never changed
+- The report contains no patient name or ID, but it does contain the Study UID
+- C-MOVE requires the archive to know this tool's AE title, address and port; a running DICOM Receiver is shared and keeps working for other senders
+- One diagnosis runs at a time; every run is written to the audit log
 
 ### DICOM Validator
 Performs a **DICOM conformance check** on any `.dcm` file without sending it to a PACS.

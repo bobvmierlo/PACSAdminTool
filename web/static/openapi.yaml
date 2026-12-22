@@ -594,6 +594,59 @@ paths:
         "200":
           $ref: "#/components/responses/DicomResult"
 
+  /api/dicom/diagnose:
+    post:
+      tags: [DICOM]
+      summary: Diagnose why a study does not transfer completely
+      description: >
+        Runs in the background; poll `/api/jobs/{job_id}`. The job has `phase`
+        and `counts` while running and `result` (findings, object types,
+        objects) once completed. Give `study_uid` or `accession`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/DicomAE"
+                - type: object
+                  properties:
+                    study_uid:
+                      type: string
+                    accession:
+                      type: string
+                    method:
+                      type: string
+                      enum: [get, move, none]
+                      default: get
+                    target:
+                      $ref: "#/components/schemas/DicomAE"
+                    reference:
+                      $ref: "#/components/schemas/DicomAE"
+      responses:
+        "200":
+          description: Started; returns `job_id`
+        "400":
+          description: Invalid input
+        "409":
+          description: Another diagnosis is still running
+
+  /api/dicom/diagnose/{job_id}/cancel:
+    post:
+      tags: [DICOM]
+      summary: Stop a running diagnosis
+      parameters:
+        - in: path
+          name: job_id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Stopping
+        "404":
+          description: Unknown job, or already finished
+
   /api/dicom/store:
     post:
       tags: [DICOM]

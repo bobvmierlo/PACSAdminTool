@@ -32,7 +32,8 @@
     "logs": "Logboeken",
     "dicomweb": "DICOMweb",
     "validator": "DICOM Validator",
-    "uid_remap": "UID Remapper"
+    "uid_remap": "UID Remapper",
+    "diagnose": "Onderzoek-diagnose"
   },
   "common": {
     "preset": "Voorinstelling:",
@@ -415,7 +416,9 @@
     "body_dicomweb": "DICOM PS3.18 RESTful webservices — een HTTP-alternatief voor C-FIND / C-STORE / C-MOVE.\n\n─── Verbinden met uw PACS ───────────────────────────────────────\nVoer de DICOMweb basis-URL in voor uw PACS-server (bijv. Sectra IDS7, Agfa IMPAX,\nOrthanc, dcm4chee) en selecteer het juiste authenticatietype.\nKlik op 'Verbinding testen' om bereikbaarheid te controleren vóór het uitvoeren van zoekopdrachten.\nSla de configuratie op als een benoemde preset.\n\nVoor Sectra IDS7: controleer de Sectra-beheerconsole onder Webservices voor de\nDICOMweb basis-URL (doorgaans https://<host>/dicomweb of https://<host>/IDS7/dicomweb).\nGebruik Basisauthenticatie met een serviceaccount, of Bearer Token bij OAuth.\n\n─── Authenticatietypen ──────────────────────────────────────────\n• Geen — gewone HTTP/HTTPS, geen inloggegevens\n• Basis — HTTP Basic Auth: gebruikersnaam + wachtwoord (meest gebruikelijk)\n• Bearer Token — OAuth 2.0 / API-sleutel in de Authorization-header\n\n─── Subtabbladen ────────────────────────────────────────────────\n• QIDO-RS — Zoek studies, series of instances op DICOM-kenmerken\n• STOW-RS — Upload .dcm-bestanden naar de server\n• WADO-RS — Haal instances op; respons verpakt als downloadbare ZIP\n\n─── Presets ─────────────────────────────────────────────────────\nDit tabblad is alleen zichtbaar als 'Geavanceerde tabbladen tonen' is ingeschakeld\nin Mijn voorkeuren (tabblad Instellingen) of via de knop '▸ Geavanceerd'.",
     "body_validator": "Valideer een DICOM-bestand tegen de DICOM-standaard en identificeer afwijkingen.\n\n─── Wat wordt gecontroleerd ─────────────────────────────────\nBestandsmeta-informatie (Groep 0002)\n  • Transfer Syntax UID aanwezig en geldig formaat\n  • MediaStorageSOPClassUID en MediaStorageSOPInstanceUID aanwezig\n  • Cross-check tussen bestandsmeta en dataset-UIDs\n\nKernidentificatoren\n  • SOPClassUID (0008,0016) — Type 1 verplicht\n  • SOPInstanceUID (0008,0018) — Type 1 verplicht\n  • StudyInstanceUID (0020,000D) — Type 1 verplicht\n  • SeriesInstanceUID (0020,000E) — Type 1 verplicht\n  • Modality (0008,0060) — Type 1 verplicht\n  • Alle UIDs gevalideerd op DICOM UID-formaatregels\n  • UID-uniciteitscontrole (botsingsdetectie Study/Series/SOP)\n  • Detectie van verouderde SOP-klassen\n\nPatiëntmodule\n  • PatientName (0010,0010) — Type 2\n  • PatientID (0010,0020) — Type 2\n  • PatientBirthDate, PatientSex — Type 2\n\nAlgemene Studiemodule\n  • StudyDate (0008,0020) — Type 2\n  • AccessionNumber (0008,0050) — Type 2\n  • ReferringPhysicianName (0008,0090) — Type 2\n\nPixeldata (alleen afbeelding-SOP-klassen)\n  • Pixeldata aanwezig conform BitsAllocated\n  • BitsStored mag BitsAllocated niet overschrijden\n  • HighBit = BitsStored - 1 controle\n  • Rows en Columns aanwezig\n  • PixelSpacing aanwezig voor CT/MR/PET/NM\n\n─── Ernstniveaus ────────────────────────────────────────────\n  Fout         Bestand schendt een MUST-vereiste. De meeste PACS-systemen\n               zullen het bestand weigeren of verkeerd verwerken.\n  Waarschuwing Bestand schendt een SHOULD-vereiste of bevat een\n               ongebruikelijke waarde. Werkt mogelijk op de meeste systemen.\n  Info         Informatieve bevinding — bestand is geldig maar er is\n               iets te melden (privétags, ontbrekende Type 2-tags, etc.).\n\n─── Tips ────────────────────────────────────────────────────\n• Een schone validatie garandeert niet dat elk PACS het bestand accepteert.\n• Gebruik het tabblad Anonimiseerder voor beelden met ingebrande patiëntgegevens.\n• Gebruik het tabblad DICOM Inspector voor gedetailleerd tagonderzoek.",
     "section_uid_remap": "UID Remapper",
-    "body_uid_remap": "Genereer nieuwe Study / Series / Instance-UIDs voor een batch DICOM-bestanden.\n\n─── Waarom dit nodig is ─────────────────────────────────────────\nDe meeste PACS-systemen weigeren een C-STORE als de StudyInstanceUID al\nbestaat in hun database. De UID Remapper lost dit op door volledig nieuwe\nUIDs aan te maken, terwijl alle andere tags en interne verwijzingen intact\nblijven (alle bestanden van dezelfde studie krijgen dezelfde nieuwe\nStudyInstanceUID, enzovoort).\n\n─── Werkwijze ───────────────────────────────────────────────────\n1. Selecteer één of meer DICOM-bestanden.\n2. Kies het remap-niveau:\n   • Alleen studie — alleen StudyInstanceUID wordt vervangen.\n   • Studie + Series — Study + SeriesInstanceUID.\n   • Studie + Series + Instance — alle drie de UIDs (veiligste optie).\n3. Stel optioneel een aangepast UID-voorvoegsel in (standaard: 2.25.).\n4. Klik op Voorbeeld om de oud→nieuw-mapping te bekijken.\n5. Klik op Remapped ZIP downloaden.\n6. Verstuur de bestanden via C-STORE of DICOMweb STOW-RS.\n\n─── Opmerkingen ─────────────────────────────────────────────────\n• Het voorvoegsel '2.25.' gevolgd door een UUID-integer is een DICOM-\n  conforme methode voor globally unique UIDs zonder geregistreerde root.\n• MediaStorageSOPInstanceUID in de file meta-groep wordt ook bijgewerkt\n  bij remap op instance-niveau."
+    "body_uid_remap": "Genereer nieuwe Study / Series / Instance-UIDs voor een batch DICOM-bestanden.\n\n─── Waarom dit nodig is ─────────────────────────────────────────\nDe meeste PACS-systemen weigeren een C-STORE als de StudyInstanceUID al\nbestaat in hun database. De UID Remapper lost dit op door volledig nieuwe\nUIDs aan te maken, terwijl alle andere tags en interne verwijzingen intact\nblijven (alle bestanden van dezelfde studie krijgen dezelfde nieuwe\nStudyInstanceUID, enzovoort).\n\n─── Werkwijze ───────────────────────────────────────────────────\n1. Selecteer één of meer DICOM-bestanden.\n2. Kies het remap-niveau:\n   • Alleen studie — alleen StudyInstanceUID wordt vervangen.\n   • Studie + Series — Study + SeriesInstanceUID.\n   • Studie + Series + Instance — alle drie de UIDs (veiligste optie).\n3. Stel optioneel een aangepast UID-voorvoegsel in (standaard: 2.25.).\n4. Klik op Voorbeeld om de oud→nieuw-mapping te bekijken.\n5. Klik op Remapped ZIP downloaden.\n6. Verstuur de bestanden via C-STORE of DICOMweb STOW-RS.\n\n─── Opmerkingen ─────────────────────────────────────────────────\n• Het voorvoegsel '2.25.' gevolgd door een UUID-integer is een DICOM-\n  conforme methode voor globally unique UIDs zonder geregistreerde root.\n• MediaStorageSOPInstanceUID in de file meta-groep wordt ook bijgewerkt\n  bij remap op instance-niveau.",
+    "section_diagnose": "Onderzoek-diagnose",
+    "body_diagnose": "Zoek uit waarom een onderzoek niet volledig wordt verstuurd, geëxporteerd of doorgestuurd.\n\n─── Gebruik ─────────────────────────────────────────────────\n1. Zoek het onderzoek op in C-FIND / Q-R, vink het aan en klik op\n   Diagnose van selectie. Of vul hier het archief en de Study UID of het\n   accessionnummer in.\n2. Vul eventueel de bestemming in (bijvoorbeeld een teleradiologie-gateway).\n   De tool vraagt welke objecttypen die accepteert, maar verstuurt niets.\n3. Vul eventueel een ander archief in, zoals het systeem waar het onderzoek\n   vandaan komt, om te zien of er onderweg objecten verloren gingen.\n4. Start de diagnose en lees de conclusie.\n\n─── Wat er gebeurt ──────────────────────────────────────────\n  • Vraagt met C-FIND elk object in het onderzoek op\n  • Haalt het onderzoek op met C-GET of C-MOVE en laat schade intact\n  • Vraagt ontbrekende objecten één voor één op om de boosdoener te vinden\n  • Controleert elk object: beschadigde of ontbrekende frames, verkeerde UID's,\n    onleesbare tags\n  • Vindt leveranciersspecifieke SOP classes en ongebruikelijke compressie\n\n─── Beelden, objecten en frames ─────────────────────────────\nEen bewegend beeld is één DICOM-object met veel frames. Een echo met 46\nobjecten heeft al snel 1600 frames. Een PACS kan dan 1600 beelden tonen terwijl\neen verzending terecht 46 meldt. De diagnose toont beide aantallen.\n\n─── Tips ────────────────────────────────────────────────────\n• C-GET heeft geen instelling nodig, maar niet elk archief ondersteunt het.\n  Voor C-MOVE moet het archief de AE-title, het adres en de poort van deze tool\n  kennen. Draait de DICOM Ontvanger, dan wordt die gebruikt; andere afzenders\n  merken daar niets van.\n• De bestemming kan deze tool anders behandelen dan uw PACS, omdat veel\n  systemen instellingen per afzender hebben.\n• Het rapport bevat geen patiëntnaam of -ID, maar wel de Study UID."
   },
   "dashboard": {
     "services": "Services",
@@ -1284,5 +1287,412 @@
     "rules_restore_title": "Standaardregels terugzetten",
     "rules_restore_msg": "Deze standaardregels staan niet (meer) in hun oorspronkelijke vorm in de lijst — verwijderd, of door jou gewijzigd. Ze worden onderaan toegevoegd:\n\n{list}",
     "rules_restore_btn": "Toevoegen"
+  },
+  "diagnose": {
+    "title": "Onderzoek-diagnose",
+    "intro": "Zoek uit waarom een onderzoek niet volledig wordt verstuurd of geëxporteerd. De tool vraagt het onderzoek object voor object op, haalt het binnen, controleert elk object en legt uit wat er is gevonden. Het onderzoek zelf verandert niet en de opgehaalde kopieën worden direct na controle verwijderd.",
+    "source": "Te onderzoeken archief",
+    "study": "Onderzoek",
+    "study_uid": "Study UID",
+    "accession": "of Accessionnummer",
+    "method": "Ophalen met",
+    "method_get": "C-GET (geen instelling op het archief nodig)",
+    "method_move": "C-MOVE (het archief moet deze tool als bestemming kennen)",
+    "method_none": "Niet ophalen, alleen opvragen",
+    "use_target": "Test ook de bestemming: accepteert die dit onderzoek? Er wordt niets verstuurd.",
+    "use_reference": "Vergelijk met een ander archief, bijvoorbeeld de oorspronkelijke bron",
+    "start": "Diagnose starten",
+    "cancel": "Stoppen",
+    "need_study": "Vul een Study UID of accessionnummer in.",
+    "busy": "Er loopt nog een diagnose. Probeer het opnieuw als die klaar is.",
+    "lost": "De diagnose is niet meer beschikbaar, waarschijnlijk doordat de server opnieuw is gestart.",
+    "from_cfind": "Diagnose van selectie",
+    "pick_one": "Selecteer precies één onderzoek.",
+    "phase_start": "Starten…",
+    "phase_query": "Objecten opvragen… serie {done} van {total}",
+    "phase_reference": "Vergelijken met het andere archief…",
+    "phase_retrieve": "Ophalen… {done} van {total} objecten",
+    "phase_retry": "Ontbrekende objecten één voor één opvragen… {done} van {total}",
+    "phase_inspect": "Objecten controleren… {done} van {total}",
+    "phase_target": "Bestemming testen…",
+    "cancelled": "Diagnose gestopt.",
+    "failed": "Diagnose mislukt: {error}",
+    "conclusion": "Conclusie",
+    "verdict_error": "Meest waarschijnlijke oorzaak",
+    "verdict_warning": "Mogelijke oorzaak",
+    "verdict_info": "Geen fout gevonden in dit onderzoek",
+    "n_announced": "Gemeld door archief",
+    "n_listed": "Objecten in lijst",
+    "n_frames": "Frames totaal",
+    "n_received": "Objecten opgehaald",
+    "n_reference": "Objecten op ander archief",
+    "untested": "{n} ontbrekende objecten zijn niet los opgevraagd, omdat eerdere steeds op dezelfde manier mislukten.",
+    "findings_title": "Bevindingen",
+    "what_to_do": "Wat te doen:",
+    "examples": "Object-UID's (eerste {n})",
+    "groups_title": "Objecttypen in dit onderzoek",
+    "objects_title": "Objecten met een probleem",
+    "objects_more": "De eerste {n} worden getoond; de CSV bevat er meer.",
+    "col_sop": "SOP class",
+    "col_ts": "Transfer syntax",
+    "col_objects": "Objecten",
+    "col_frames": "Frames",
+    "col_received": "Opgehaald",
+    "col_damaged": "Fout",
+    "col_target": "Bestemming",
+    "col_uid": "SOP Instance UID",
+    "col_state": "Ophalen",
+    "col_issues": "Problemen",
+    "col_what": "Wat",
+    "col_count": "Aantal",
+    "col_announced": "Gemeld",
+    "col_answer": "Antwoord van archief",
+    "private": "privé",
+    "report": "Rapport downloaden",
+    "csv": "Objectlijst downloaden (CSV)",
+    "report_privacy": "Bevat geen patiëntnaam of -ID; wel de Study UID.",
+    "target_accepted": "geaccepteerd",
+    "target_refused": "geweigerd",
+    "target_refused_video": "videoformaat geweigerd",
+    "target_convert": "alleen na decompressie",
+    "target_unknown_syntax": "type geaccepteerd, compressie onbekend",
+    "severity_error": "Fout",
+    "severity_warning": "Waarschuwing",
+    "severity_info": "Info",
+    "status": {
+      "received": "opgehaald",
+      "retry": "alleen los",
+      "not_tested": "niet geprobeerd",
+      "NOT_TESTED": "niet los geprobeerd",
+      "NOT_SENT": "meldt succes maar stuurt niets",
+      "ABORTED": "archief verbreekt de verbinding",
+      "TIMEOUT": "geen antwoord binnen de tijd",
+      "NO_RESPONSE": "geen antwoord",
+      "BAD_IDENTIFIER": "onleesbaar antwoord",
+      "NO_ASSOCIATION": "geen verbinding",
+      "0110": "verwerkingsfout",
+      "0122": "SOP class niet ondersteund",
+      "0124": "niet toegestaan",
+      "0000": "gelukt",
+      "A700": "onvoldoende capaciteit",
+      "A701": "onvoldoende capaciteit: kan resultaten niet tellen",
+      "A702": "onvoldoende capaciteit: kan niet versturen",
+      "A801": "bestemming onbekend",
+      "A900": "verzoek klopt niet",
+      "B000": "deels mislukt",
+      "FE00": "geannuleerd",
+      "Cxxx": "kan niet verwerken"
+    },
+    "issues": {
+      "unreadable": "onleesbaar",
+      "truncated_element": "afgekapt",
+      "bad_element": "onleesbare tag",
+      "no_pixel_data": "geen beelddata",
+      "no_dimensions": "geen afmetingen",
+      "pixel_description": "onvolledige beeldbeschrijving",
+      "pixel_data_short": "beelddata onvolledig",
+      "not_encapsulated": "verkeerd compressielabel",
+      "broken_encapsulation": "beschadigde structuur",
+      "missing_frames": "frames ontbreken",
+      "damaged_frames": "beschadigde frames",
+      "decode_failed": "niet te decomprimeren",
+      "missing_uid": "UID ontbreekt",
+      "invalid_uid": "ongeldig UID",
+      "uid_mismatch": "tegenstrijdig UID",
+      "conformance": "niet volgens DICOM-standaard",
+      "invalid_value": "waarde niet toegestaan"
+    },
+    "findings": {
+      "source_unreachable": {
+        "title": "Geen verbinding met {ae}",
+        "text": "Er kon geen DICOM-verbinding worden gemaakt met {ae} op {host}:{port}.",
+        "advice": "Controleer adres, poort en firewall, en test met C-ECHO."
+      },
+      "source_rejected": {
+        "title": "{ae} weigert de verbinding",
+        "text": "{ae} antwoordde, maar wees de associatie af: {detail}.",
+        "advice": "Meestal is de AE-title van deze tool daar niet bekend, of klopt de aangeroepen AE-title niet."
+      },
+      "source_no_contexts": {
+        "title": "{ae} staat geen zoekvragen toe",
+        "text": "{ae} accepteerde de verbinding, maar niet de C-FIND-dienst (Study Root).",
+        "advice": "Controleer of dit de Query/Retrieve-AE van het archief is en of deze tool er mag zoeken."
+      },
+      "study_not_found": {
+        "title": "Onderzoek niet gevonden op {ae}",
+        "text": "{ae} gaf geen onderzoek terug voor deze Study UID of dit accessionnummer.",
+        "advice": "Controleer het nummer, en of het onderzoek nog wordt geïmporteerd of al is verwijderd."
+      },
+      "multiple_studies": {
+        "title": "{n} onderzoeken hebben dit accessionnummer",
+        "text": "Een diagnose gaat over één onderzoek tegelijk.",
+        "advice": "Zoek het onderzoek op in C-FIND / Q-R en start de diagnose daar."
+      },
+      "query_failed": {
+        "title": "Zoekvraag mislukt op {level}-niveau",
+        "text": "Het archief beantwoordde de C-FIND op {level}-niveau met status {status}. De lijst met objecten kan daardoor onvolledig zijn.",
+        "advice": "Vraag de leverancier van het archief wat deze status in de log betekent."
+      },
+      "no_image_query": {
+        "title": "Het archief toont geen losse objecten",
+        "text": "C-FIND op IMAGE-niveau gaf niets terug. Daardoor is niet vast te stellen welke objecten ontbreken.",
+        "advice": "Controleer of het archief zoeken op IMAGE-niveau toestaat voor deze AE-title."
+      },
+      "frames_not_objects": {
+        "title": "{objects} objecten bevatten samen {frames} frames",
+        "text": "Bewegende beelden worden opgeslagen als één DICOM-object met veel frames. Dit onderzoek heeft {objects} objecten met samen {frames} frames. Een viewer kan het aantal frames als aantal beelden tonen, terwijl een verzending objecten telt.",
+        "advice": "Heeft het andere systeem {objects} objecten ontvangen, dan ontbreekt er niets, ook al toont het PACS ongeveer {frames} beelden."
+      },
+      "count_is_frames": {
+        "title": "Het archief telt frames als beelden",
+        "text": "Het archief meldt {announced} beelden voor het onderzoek, maar toont {listed} objecten. Het eerste getal past bij het aantal frames ({frames}), niet bij het aantal objecten.",
+        "advice": "Geen actie nodig: vergelijk het aantal objecten, niet het aantal beelden."
+      },
+      "count_mismatch": {
+        "title": "Het archief spreekt zichzelf tegen: {announced} gemeld, {listed} getoond",
+        "text": "Op onderzoeksniveau meldt het archief {announced} objecten, maar los toont het er {listed}. De database klopt mogelijk niet met wat er is opgeslagen, of het archief verbergt objecten die het niet kan leveren.",
+        "advice": "Laat de leverancier van het archief de consistentie van dit onderzoek controleren."
+      },
+      "duplicate_uids": {
+        "title": "{n} SOP Instance UID's komen vaker voor",
+        "text": "Elk object moet een eigen SOP Instance UID hebben. Ontvangers bewaren maar één van de objecten met hetzelfde UID, of weigeren de rest.",
+        "advice": "Laat het bronsysteem het onderzoek opnieuw versturen met correcte UID's."
+      },
+      "not_online": {
+        "title": "{n} van {total} objecten zijn niet direct beschikbaar",
+        "text": "Het archief meldt ze als {states}. Ze moeten eerst van tragere opslag komen en een verzending kan intussen aflopen.",
+        "advice": "Haal het onderzoek in het archief terug naar online opslag en probeer het daarna opnieuw."
+      },
+      "private_sop": {
+        "title": "{n} van {total} objecten hebben een leveranciersspecifieke SOP class",
+        "text": "Deze objecten hebben een formaat dat alleen de leverancier zelf kent, zoals ruwe 3D- of meetgegevens. Veel systemen slaan ze over of weigeren ze, en sommige breken de hele verzending of export af.",
+        "advice": "Laat ze weg bij het doorsturen of exporteren, of laat het bronsysteem alleen de standaardbeelden sturen. Vul een bestemming in om te testen of die ze accepteert."
+      },
+      "missing_vs_reference": {
+        "title": "{n} van {total} objecten zijn nooit in dit archief aangekomen",
+        "text": "{ae} heeft {total} objecten in dit onderzoek; {n} daarvan staan niet in het onderzochte archief.",
+        "advice": "Het probleem zit in de stap van {ae} naar dit archief. Controleer de importlog en haal het onderzoek opnieuw op."
+      },
+      "extra_vs_reference": {
+        "title": "{n} objecten bestaan niet op {ae}",
+        "text": "Ze zijn later toegevoegd, of kregen bij de import een nieuw UID.",
+        "advice": "Meestal onschuldig, bijvoorbeeld presentation states die in het PACS zijn gemaakt."
+      },
+      "reference_equal": {
+        "title": "Alle {total} objecten van {ae} zijn aanwezig",
+        "text": "Er is niets verloren gegaan tussen {ae} en het onderzochte archief.",
+        "advice": ""
+      },
+      "reference_failed": {
+        "title": "Vergelijken met {ae} lukte niet",
+        "text": "De lijst met objecten kon niet worden opgehaald: {detail}.",
+        "advice": ""
+      },
+      "reference_no_study": {
+        "title": "{ae} kent dit onderzoek niet",
+        "text": "Het onderzoek is daar niet gevonden op Study UID. Mogelijk kreeg het bij de import een nieuw UID.",
+        "advice": "Zoek het op {ae} op via patiënt of accessionnummer en vergelijk de Study UID."
+      },
+      "receiver_failed": {
+        "title": "Het onderzoek kon niet worden ontvangen",
+        "text": "De ontvanger die nodig is voor C-MOVE kon niet starten: {detail}",
+        "advice": "Maak de poort vrij, of gebruik C-GET."
+      },
+      "local_storage_failed": {
+        "title": "Deze tool kon {n} objecten niet opslaan",
+        "text": "Het opslaan op deze server mislukte ({detail}), dus de uitslag is onvolledig.",
+        "advice": "Controleer de vrije schijfruimte op de server van deze tool en herhaal de diagnose."
+      },
+      "retrieve_not_supported": {
+        "title": "Het archief staat geen {method} toe",
+        "text": "Het accepteerde de verbinding, maar niet de {method}-dienst. De objecten zelf zijn dus niet onderzocht.",
+        "advice": "Herhaal de diagnose met de andere ophaalmethode."
+      },
+      "retrieve_no_association": {
+        "title": "Geen verbinding voor {method}",
+        "text": "Zoeken lukte, maar de verbinding voor {method} niet: {detail}.",
+        "advice": "Controleer of deze tool uit het archief mag ophalen, of probeer de andere ophaalmethode."
+      },
+      "move_destination_unknown": {
+        "title": "{source} kent {ae} niet",
+        "text": "Voor C-MOVE moet het archief het adres en de poort van deze tool kennen. Dat is niet zo, dus de objecten zijn niet onderzocht.",
+        "advice": "Registreer {ae} met het adres en de poort van deze tool als bestemming op {source}, of gebruik C-GET."
+      },
+      "move_nothing_arrived": {
+        "title": "{source} heeft geen verbinding gemaakt om het onderzoek af te leveren",
+        "text": "De C-MOVE werd beantwoord met status {status}, maar er kwam geen verbinding binnen voor {ae}.",
+        "advice": "Controleer het adres en de poort van {ae} op {source}, de firewall en de toegestane afzenders in de instellingen van deze tool."
+      },
+      "refused_by_us": {
+        "title": "Deze tool weigerde sommige objecttypen",
+        "text": "Het archief bood deze typen aan in een codering die deze tool niet accepteert. Dat ze hieronder ontbreken zegt dus niets over de objecten.",
+        "advice": "Meld dit als tekortkoming van deze tool."
+      },
+      "source_refuses_class": {
+        "title": "Het archief levert {n} objecten niet via C-GET",
+        "text": "Bij de onderhandeling wees het deze SOP classes af, dus kan het de objecten helemaal niet sturen.",
+        "advice": "Herhaal met C-MOVE om te zien of ze dan wel komen. Zo niet, dan ondersteunt het archief deze SOP classes niet."
+      },
+      "retrieve_failed": {
+        "title": "Het hele onderzoek ophalen breekt af",
+        "text": "{method} eindigde met {status} na {received} van {total} objecten. {comment}",
+        "advice": "Elk systeem dat het hele onderzoek ophaalt of doorstuurt kan hierop stuklopen. De objecten die ook los mislukken zijn de waarschijnlijke boosdoeners."
+      },
+      "objects_not_delivered": {
+        "title": "Het archief kan {n} van {total} objecten niet leveren",
+        "text": "Ze staan in de database van het archief, maar kwamen niet aan, ook niet als er los om werd gevraagd. De tabel toont wat het archief antwoordde.",
+        "advice": "De opgeslagen bestanden ontbreken waarschijnlijk, zijn beschadigd of worden door het archief zelf niet ondersteund. Geef de leverancier de UID's uit het rapport, of importeer het onderzoek opnieuw vanaf de bron."
+      },
+      "fewer_received": {
+        "title": "Slechts {received} van {total} objecten kwamen aan",
+        "text": "Het archief meldt {total} objecten, maar leverde er {received}. Mogelijk telt het frames als beelden; zie het aantal frames.",
+        "advice": "Vergelijk met het aantal objecten in het bronsysteem."
+      },
+      "only_individually": {
+        "title": "{n} objecten komen alleen los over",
+        "text": "Ze ontbraken na het ophalen van het hele onderzoek met {method}, maar los gaat het goed. Een ander object of een tijdslimiet breekt de verzending als geheel af.",
+        "advice": "Kijk naar de objecten die mislukten. Per serie versturen kan een omweg zijn."
+      },
+      "unlisted_objects": {
+        "title": "{n} objecten kwamen aan die het archief niet toont",
+        "text": "De kenmerken in de database van het archief wijken af van wat het verstuurt.",
+        "advice": "Laat de leverancier van het archief de consistentie van dit onderzoek controleren."
+      },
+      "retrieved_completely": {
+        "title": "Alle {n} objecten zijn opgehaald",
+        "text": "Het archief leverde het hele onderzoek via {method}.",
+        "advice": "Mislukt het doorsturen toch, dan ligt de oorzaak tussen het archief en de ontvanger. Test dan ook de bestemming."
+      },
+      "unreadable": {
+        "title": "{n} van {total} objecten zijn onleesbaar",
+        "text": "Wat het archief stuurde is geen geldig DICOM-object.",
+        "advice": "De opgeslagen bestanden zijn beschadigd. Importeer ze opnieuw vanaf de bron."
+      },
+      "truncated_element": {
+        "title": "{n} van {total} objecten zijn afgekapt",
+        "text": "De gegevens stoppen midden in een element.",
+        "advice": "De opgeslagen bestanden zijn beschadigd. Importeer ze opnieuw vanaf de bron."
+      },
+      "bad_element": {
+        "title": "{n} van {total} objecten hebben elementen die niet te lezen zijn",
+        "text": "De inhoud van deze tags past niet bij het gegevenstype. Strenge systemen weigeren het object of stoppen de export.",
+        "advice": "Meld de tags bij de leverancier van het systeem dat de beelden maakte. Corrigeren of verwijderen kan een omweg zijn."
+      },
+      "no_pixel_data": {
+        "title": "{n} van {total} beeldobjecten bevatten geen beeld",
+        "text": "De beschrijving van het beeld is er, maar de pixeldata ontbreekt of is leeg.",
+        "advice": "Importeer deze objecten opnieuw vanaf de bron."
+      },
+      "no_dimensions": {
+        "title": "{n} van {total} beelden hebben geen afmetingen",
+        "text": "Rows of Columns ontbreekt of is nul, dus geen systeem kan het beeld tonen of omzetten.",
+        "advice": "Importeer deze objecten opnieuw vanaf de bron of meld ze bij de leverancier daarvan."
+      },
+      "pixel_description": {
+        "title": "{n} van {total} beelden zijn onvolledig beschreven",
+        "text": "Tags die nodig zijn om de pixeldata te lezen ontbreken of kloppen niet.",
+        "advice": "Importeer deze objecten opnieuw vanaf de bron of meld ze bij de leverancier daarvan."
+      },
+      "pixel_data_short": {
+        "title": "{n} van {total} beelden zijn onvolledig",
+        "text": "Er is minder pixeldata dan de afmetingen en het aantal frames vereisen.",
+        "advice": "De objecten zijn bij opslag of verzending afgekapt. Importeer ze opnieuw vanaf de bron."
+      },
+      "not_encapsulated": {
+        "title": "{n} van {total} beelden hebben een verkeerd compressielabel",
+        "text": "Volgens de transfer syntax is het beeld gecomprimeerd, maar de pixeldata is niet zo opgeslagen.",
+        "advice": "Het archief geeft deze objecten een verkeerd label. Meld dit bij de leverancier."
+      },
+      "broken_encapsulation": {
+        "title": "{n} van {total} gecomprimeerde beelden hebben een beschadigde structuur",
+        "text": "De gecomprimeerde frames zijn niet van elkaar te scheiden.",
+        "advice": "Importeer deze objecten opnieuw vanaf de bron."
+      },
+      "missing_frames": {
+        "title": "Bij {n} van {total} loops ontbreken frames",
+        "text": "Het object meldt meer frames dan erin zitten. Systemen die het omzetten of exporteren lopen daarop vast.",
+        "advice": "Importeer deze objecten opnieuw vanaf de bron."
+      },
+      "damaged_frames": {
+        "title": "{n} van {total} objecten hebben beschadigde frames",
+        "text": "Een of meer gecomprimeerde frames zijn afgekapt of beginnen niet zoals het hoort.",
+        "advice": "Importeer deze objecten opnieuw vanaf de bron."
+      },
+      "decode_failed": {
+        "title": "{n} van {total} beelden zijn niet te decomprimeren",
+        "text": "De structuur klopt, maar het eerste of laatste frame kon niet worden uitgepakt. Een systeem dat beelden omzet loopt hierop vast.",
+        "advice": "Open deze beelden in de PACS-viewer. Worden ze daar ook niet getoond, importeer ze dan opnieuw vanaf de bron."
+      },
+      "missing_uid": {
+        "title": "{n} van {total} objecten missen een verplicht kenmerk",
+        "text": "Zonder deze UID's kan geen enkel systeem het object goed opslaan.",
+        "advice": "Meld dit bij de leverancier van het bronsysteem."
+      },
+      "invalid_uid": {
+        "title": "{n} van {total} objecten hebben een ongeldig UID",
+        "text": "Een UID mag alleen cijfers en punten bevatten, is hooguit 64 tekens lang en heeft geen delen met een voorloopnul. Strenge ontvangers weigeren deze objecten.",
+        "advice": "Meld dit bij de leverancier van het bronsysteem. De UID Remapper kan een omweg zijn."
+      },
+      "uid_mismatch": {
+        "title": "{n} van {total} objecten spreken hun eigen identificatie tegen",
+        "text": "Het UID in het object wijkt af van het UID dat het archief ervoor gebruikt. Ontvangers weigeren zulke objecten of zetten ze bij een ander onderzoek.",
+        "advice": "Laat de leverancier van het archief dit onderzoek herstellen, of importeer het opnieuw vanaf de bron."
+      },
+      "conformance": {
+        "title": "{n} van {total} objecten voldoen niet aan de DICOM-standaard",
+        "text": "Verplichte gegevens ontbreken of spreken elkaar tegen. Soepele systemen accepteren dit, strenge niet.",
+        "advice": "Gebruik de DICOM Validator op een van deze objecten voor de details."
+      },
+      "invalid_value": {
+        "title": "{n} van {total} objecten hebben waarden die niet zijn toegestaan",
+        "text": "Deze tags bevatten een waarde die te lang is of verboden tekens heeft. De meeste systemen accepteren dit; een strenge export kan erop mislukken.",
+        "advice": "Relevant als er geen duidelijkere oorzaak wordt genoemd."
+      },
+      "multiple_patients": {
+        "title": "Het onderzoek bevat objecten met {n} verschillende patiënt-ID's",
+        "text": "Ontvangers kunnen het onderzoek weigeren of over patiënten verdelen.",
+        "advice": "Herstel de patiëntgegevens in het archief voordat er iets wordt doorgestuurd."
+      },
+      "large_objects": {
+        "title": "{n} objecten zijn erg groot",
+        "text": "Het grootste is {gb} GB. Sommige systemen hebben een limiet of komen tijd of geheugen tekort.",
+        "advice": "Vraag de ontvanger naar de limieten."
+      },
+      "target_unreachable": {
+        "title": "Bestemming {ae} kon niet worden getest",
+        "text": "Er kon geen DICOM-verbinding worden gemaakt met {host}:{port}.",
+        "advice": "Controleer of deze tool erbij mag. Het archief zelf kan wel toegang hebben."
+      },
+      "target_rejected": {
+        "title": "Bestemming {ae} weigert deze tool",
+        "text": "Hij wees de associatie af: {detail}. Dat zegt nog niets over het onderzoek.",
+        "advice": "Laat {local} als bekende afzender toevoegen op {ae} en herhaal de test."
+      },
+      "target_nothing_to_test": {
+        "title": "Bestemming {ae} is niet getest",
+        "text": "Het is niet bekend welke SOP classes het onderzoek bevat.",
+        "advice": ""
+      },
+      "target_refuses_class": {
+        "title": "{ae} weigert {n} van {total} objecten vanwege hun SOP class",
+        "text": "{ae} accepteert deze objecttypen helemaal niet, dus er kunnen daar hooguit {left} objecten aankomen. Sommige verzenders stoppen volledig bij de eerste weigering.",
+        "advice": "Vraag de beheerder van {ae} om deze SOP classes toe te staan, of laat deze objecten weg bij het doorsturen."
+      },
+      "target_refuses_video": {
+        "title": "{ae} weigert {n} van {total} video's",
+        "text": "{ae} accepteert dit videoformaat niet, en video kan niet in plaats daarvan ongecomprimeerd worden verstuurd.",
+        "advice": "Vraag de beheerder van {ae} om deze transfer syntax toe te staan."
+      },
+      "target_needs_conversion": {
+        "title": "{n} van {total} objecten moeten voor {ae} worden gedecomprimeerd",
+        "text": "{ae} accepteert de objecttypen, maar niet in deze compressie. De verzender moet ze eerst uitpakken. Kan of doet die dat niet, dan komen deze objecten niet aan.",
+        "advice": "Sta deze transfer syntax toe op {ae}, of laat het archief bij verzending omzetten naar Explicit VR Little Endian."
+      },
+      "target_accepts_all": {
+        "title": "{ae} accepteert alle objecttypen in dit onderzoek",
+        "text": "Alle {total} objecten passen bij wat {ae} zegt te accepteren. Er is niets echt verstuurd.",
+        "advice": "De ontvanger kan een object nog wel weigeren om de inhoud; dat staat dan in de log daar."
+      }
+    }
   }
 }
