@@ -1,5 +1,22 @@
 # Changelog
 
+## v3.9.0 — 2026-12-22
+
+### Improved — [#185](https://github.com/bobvmierlo/PACSAdminTool/pull/185)
+
+- **Clearer port errors** — on Windows, when the DICOM Receiver or a relay pipeline cannot open its port, the error now names the program that is already using the port, says if the port is reserved by Windows, or gives a hint when the cause is unknown.
+- **Web server port check** — the web server now checks its own port first. If the port is taken, it stops before starting the DICOM Receiver or relay pipelines, and the Windows service names the program that is holding the port.
+
+### New — [#188](https://github.com/bobvmierlo/PACSAdminTool/pull/188)
+
+- **Study Diagnosis** — a new tab that explains why a study does not transfer, export or forward completely. Start it with **Diagnose selected** on the C-FIND tab, or enter an archive and a Study UID or accession number.
+- **Complete study overview** — lists the study by series and image, and shows the number of objects next to the number of frames.
+- **Retrieve and check** — retrieves the study with C-GET or C-MOVE exactly as received, requests missing objects one by one to find out which ones fail and why, and checks every object for damaged or cut-off images, missing frames, unreadable data, wrong or duplicate identifiers and vendor-specific object types.
+- **Receiver check** — optionally checks which object types and formats the intended receiver accepts, without sending any images.
+- **Compare archives** — optionally compares the study with another archive, such as the original source.
+- **Plain-language conclusion** — ends with a conclusion in English or Dutch, plus a text report and a CSV file. These contain no patient name or ID, but do contain the Study UID.
+- To limit load on the archive, one diagnosis runs at a time and at most 500 missing objects are requested separately; the result says how many were skipped. Retrieved copies are deleted right after checking, and each run is recorded in the audit log.
+
 ## v3.8.0 — 2026-12-10
 
 ### New — [#184](https://github.com/bobvmierlo/PACSAdminTool/pull/184)
