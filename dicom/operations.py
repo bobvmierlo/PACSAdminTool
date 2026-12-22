@@ -858,9 +858,16 @@ class SCPListener:
         # Optional separate callback for Storage Commitment N-EVENT-REPORT results.
         # If None, results fall through to log_callback instead.
         self.n_event_callback = n_event_callback
+        # Set temporarily by the study diagnosis, which shares this listener:
+        # store_tap(event) returns a status to take an instance over from the
+        # normal handler or None to leave it alone; negotiation_tap(assoc) is
+        # told about every accepted association.
+        self.store_tap: Optional[Callable] = None
+        self.negotiation_tap: Optional[Callable] = None
         self._ae = None
         self._server = None
         self._thread = None
+        self._syntaxes: list = []
         self.running = False
         os.makedirs(self.storage_dir, exist_ok=True)
 
@@ -868,6 +875,23 @@ class SCPListener:
         logger.info(msg)
         if self.log_callback:
             self.log_callback(msg)
+
+    def add_storage_classes(self, uids) -> None:
+        """Also accept these (private) storage SOP classes from now on."""
+        from pynetdicom import register_uid
+        from pynetdicom.service_class import StorageServiceClass
+        from pynetdicom.sop_class import uid_to_service_class
+
+        known = {str(cx.abstract_syntax) for cx in self._ae.supported_contexts}
+        for uid in uids:
+            if uid in known:
+                continue
+            if uid_to_service_class(uid) is not StorageServiceClass:
+                # Without this pynetdicom would not treat it as storage.
+                register_uid(uid, "Storage_" + uid.replace(".", "_"), StorageServiceClass)
+            self._ae.add_supported_context(uid, self._syntaxes)
+        # The server copies its list for every new association.
+        self._server.contexts = self._ae.supported_contexts
 
     def start(self):
         if not PYNETDICOM_AVAILABLE:
@@ -902,6 +926,7 @@ class SCPListener:
             "1.2.840.10008.1.2.5",      # RLE Lossless
             "1.2.840.10008.1.2.1.99",   # Deflated Explicit VR Little Endian
         ] + VIDEO_TRANSFER_SYNTAXES     # MPEG-2 / MPEG-4 AVC / HEVC video
+        self._syntaxes = _TS
 
         # DICOM allows max 128 presentation contexts per association.
         # We prioritise the SOP classes most commonly sent by PACS systems,
@@ -1043,8 +1068,22 @@ class SCPListener:
                 commit_fn(f"N-EVENT-REPORT handler error: {exc}")
             return 0x0000, None
 
+        def tapped_store(event):
+            tap = self.store_tap
+            if tap is not None:
+                status = tap(event)
+                if status is not None:
+                    return status
+            return (self.store_handler or handle_store)(event)
+
+        def handle_accepted(event):
+            tap = self.negotiation_tap
+            if tap is not None:
+                tap(event.assoc)
+
         handlers = [
-            (evt.EVT_C_STORE, self.store_handler or handle_store),
+            (evt.EVT_C_STORE, tapped_store),
+            (evt.EVT_ACCEPTED, handle_accepted),
             (evt.EVT_C_ECHO, handle_echo),
             (evt.EVT_N_EVENT_REPORT, handle_n_event_report),
         ]

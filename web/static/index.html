@@ -743,7 +743,45 @@
     }
     .uid-copy-btn:hover { color: #2b6cb0; border-color: #2b6cb0; }
 
+    /* ── Study diagnosis ─────────────────────────────────────────── */
+    .diag-intro { font-size: 13px; line-height: 1.5; max-width: 80ch; margin-bottom: 4px; }
+    .diag-label { font-size: 13px; font-weight: 600; margin: 14px 0 6px; }
+    .diag-check { display: flex; gap: 8px; align-items: center; font-size: 13px; margin: 14px 0 6px; cursor: pointer; }
+    .diag-check input { width: auto; }
+    .diag-note { font-size: 12px; color: #666; }
+    .diag-uid { font-family: Consolas, monospace; font-size: 11px; }
+    #diag-result p { font-size: 13px; line-height: 1.5; max-width: 85ch; margin: 6px 0; }
+    #diag-result p.diag-note { font-size: 12px; }
+    #diag-result td { white-space: normal; max-width: none; overflow-wrap: anywhere; }
+    #diag-result pre { margin: 4px 0; overflow-x: auto; }
+    .diag-verdict.error   { background: #fef2f2; border-color: #fca5a5; }
+    .diag-verdict.warning { background: #fffbeb; border-color: #fcd34d; }
+    .diag-verdict.info    { background: #f0fdf4; border-color: #86efac; }
+    .diag-kicker { font-size: 12px; color: #555; }
+    .diag-lead { font-size: 18px; font-weight: 600; margin: 2px 0 6px; }
+    .diag-counts { display: flex; flex-wrap: wrap; gap: 12px 28px; margin: 14px 0; }
+    .diag-counts b { display: block; font-size: 20px; }
+    .diag-counts span { font-size: 12px; color: #555; }
+    .diag-finding { border-top: 1px solid #e0e0e0; padding: 10px 0; }
+    .diag-finding > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: inherit; }
+    .diag-finding details summary { cursor: pointer; font-size: 12px; margin-top: 6px; }
+    .diag-finding .result-table-wrap { margin: 8px 0; }
+    .diag-sev { display: inline-block; min-width: 92px; font-size: 12px; }
+    .diag-finding.error .diag-sev { color: #dc2626; }
+    .diag-finding.warning .diag-sev { color: #b45309; }
+    .diag-finding.info .diag-sev { color: #2b6cb0; }
+
     /* ── Dark mode ───────────────────────────────────────────────── */
+    [data-theme="dark"] .diag-verdict.error   { background: #2d1a1a; border-color: #7f1d1d; }
+    [data-theme="dark"] .diag-verdict.warning { background: #2a1f00; border-color: #78350f; }
+    [data-theme="dark"] .diag-verdict.info    { background: #14251a; border-color: #166534; }
+    [data-theme="dark"] .diag-note, [data-theme="dark"] .diag-kicker,
+    [data-theme="dark"] .diag-counts span { color: #94a3b8; }
+    [data-theme="dark"] .diag-finding { border-color: #2d3448; }
+    [data-theme="dark"] .diag-finding > summary { color: #e2e8f0; }
+    [data-theme="dark"] .diag-finding.error .diag-sev { color: #f87171; }
+    [data-theme="dark"] .diag-finding.warning .diag-sev { color: #fbbf24; }
+    [data-theme="dark"] .diag-finding.info .diag-sev { color: #60a5fa; }
     [data-theme="dark"] body { background: #0f1117; color: #e2e8f0; }
     [data-theme="dark"] #header,
     [data-theme="dark"] #tab-bar { background: #1a1f2e; border-color: #2d3448; }
@@ -880,6 +918,7 @@
   </div>
   <button class="tab-btn active" onclick="showTab('dashboard')" data-i18n="tabs.dashboard">Dashboard</button>
   <button class="tab-btn" onclick="showTab('cfind')" data-i18n="tabs.cfind">C-FIND / Q-R</button>
+  <button class="tab-btn" onclick="showTab('diagnose')" data-i18n="tabs.diagnose">Study Diagnosis</button>
   <button class="tab-btn" onclick="showTab('cstore')" data-i18n="tabs.cstore">C-STORE</button>
   <button class="tab-btn" onclick="showTab('scp')" data-i18n="tabs.scp">DICOM Receiver</button>
   <button class="tab-btn" onclick="showTab('dmwl')" data-i18n="tabs.dmwl">Worklist (DMWL)</button>
@@ -1096,6 +1135,7 @@
         <h3 data-i18n="cfind.results_web">Results &mdash; click a row to see all DICOM tags</h3>
         <div style="display:flex; gap:6px; align-items:center">
           <span id="cfind-sel-count" style="font-size:12px; color:#888"></span>
+          <button class="btn" style="font-size:12px; padding:3px 10px" onclick="diagFromCFind()" data-i18n="diagnose.from_cfind">Diagnose selected</button>
           <button class="btn" style="font-size:12px; padding:3px 10px" onclick="exportCFindCSV()" data-i18n="cfind.export_csv">Export CSV</button>
         </div>
       </div>
@@ -1111,6 +1151,39 @@
       </div>
     </div>
     <div class="card"><h3 data-i18n="common.log">Log</h3><div class="log-box" id="log-cfind"></div></div>
+  </div>
+
+  <!-- ── Study Diagnosis ─────────────────────────────────────────── -->
+  <div id="tab-diagnose" class="tab-panel">
+    <div class="card">
+      <h3 data-i18n="diagnose.title">Study Diagnosis</h3>
+      <p class="diag-intro" data-i18n="diagnose.intro">Find out why a study does not transfer or export completely.</p>
+      <div class="diag-label" data-i18n="diagnose.source">Archive to examine</div>
+      <div id="ae-diag"></div>
+      <div class="diag-label" data-i18n="diagnose.study">Study</div>
+      <div class="btn-row" style="align-items:flex-end">
+        <div class="field" style="flex:2; min-width:260px"><label for="diag-uid" data-i18n="diagnose.study_uid">Study UID</label><input id="diag-uid"></div>
+        <div class="field" style="flex:1; min-width:160px"><label for="diag-acc" data-i18n="diagnose.accession">or Accession number</label><input id="diag-acc"></div>
+        <div class="field" style="flex:1; min-width:260px"><label for="diag-method" data-i18n="diagnose.method">Retrieve with</label>
+          <select id="diag-method">
+            <option value="get" data-i18n="diagnose.method_get">C-GET</option>
+            <option value="move" data-i18n="diagnose.method_move">C-MOVE</option>
+            <option value="none" data-i18n="diagnose.method_none">Do not retrieve, only query</option>
+          </select></div>
+      </div>
+      <label class="diag-check"><input type="checkbox" id="diag-use-target" onchange="diagToggleServer('target')">
+        <span data-i18n="diagnose.use_target">Test the receiver too: does it accept this study? Nothing is sent.</span></label>
+      <div id="ae-diag-target" style="display:none"></div>
+      <label class="diag-check"><input type="checkbox" id="diag-use-reference" onchange="diagToggleServer('reference')">
+        <span data-i18n="diagnose.use_reference">Compare with another archive, for example the original source</span></label>
+      <div id="ae-diag-reference" style="display:none"></div>
+      <div class="btn-row" style="margin-top:14px">
+        <button class="btn primary" id="diag-start" onclick="doDiagnose()" data-i18n="diagnose.start">Start diagnosis</button>
+        <button class="btn" id="diag-cancel" onclick="cancelDiagnose()" style="display:none" data-i18n="diagnose.cancel">Stop</button>
+        <span id="diag-status" class="diag-note" role="status"></span>
+      </div>
+    </div>
+    <div id="diag-result"></div>
   </div>
 
   <!-- ── C-STORE ─────────────────────────────────────────────────── -->
@@ -4320,6 +4393,7 @@
 <script src="/static/js/ae-selector.js"></script>
 <script src="/static/js/echo.js"></script>
 <script src="/static/js/cfind.js"></script>
+<script src="/static/js/diagnose.js"></script>
 <script src="/static/js/cstore.js"></script>
 <script src="/static/js/jobs.js"></script>
 <script src="/static/js/dmwl.js"></script>

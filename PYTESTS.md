@@ -135,6 +135,7 @@ Tests for playing encapsulated video in the web UI (`dicom/video.py` and the SCP
 | File | Tests |
 |------|-------|
 | `test_config.py` | 11 |
+| `test_diagnose.py` | 41 |
 | `test_dicom_validator.py` | 47 |
 | `test_mllp.py` | 20 |
 | `test_review_fixes.py` | 14 |
@@ -142,7 +143,7 @@ Tests for playing encapsulated video in the web UI (`dicom/video.py` and the SCP
 | `test_video_dicom.py` | 43 |
 | `test_video_viewing.py` | 31 |
 | `test_web_api.py` | 68 |
-| **Total** | **238** |
+| **Total** | **279** |
 
 ## Adding New Tests
 

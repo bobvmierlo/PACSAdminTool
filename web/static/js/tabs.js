@@ -37,6 +37,7 @@ function showTab(name) {
   if (name === "scp")       loadSCPStudies();
   if (name === "dicomize")  dzLoadPresets();
   if (name === "relay")     relayInit();
+  if (name === "diagnose")  diagInit();
 }
 
 function applyAdvancedTabVisibility() {

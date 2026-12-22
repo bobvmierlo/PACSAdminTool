@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────
 
 const HELP_SECTIONS = [
-  // Order matches the tab bar: Dashboard → C-FIND → C-STORE → Receiver →
+  // Order matches the tab bar: Dashboard → C-FIND → Diagnosis → C-STORE → Receiver →
   // DMWL → Commit → IOCM → Inspector → Validator → SR Viewer → KOS → DICOMize →
   // Anonymizer → Relay → DICOMDIR → DICOMweb → HL7 → Settings → Logs → About
   ["help.section_dashboard", "help.body_dashboard",
@@ -23,6 +23,8 @@ const HELP_SECTIONS = [
     {label: "DICOM PS3.4 §C.4.3 – C-GET Service (NEMA)", url: "https://dicom.nema.org/medical/dicom/current/output/html/part04.html#sect_C.4.3"},
     {label: "DICOM PS3.4 §C.4.2 – C-MOVE Service (NEMA)", url: "https://dicom.nema.org/medical/dicom/current/output/html/part04.html#sect_C.4.2"},
   ]],
+
+  ["help.section_diagnose", "help.body_diagnose", []],
 
   ["help.section_cstore", "help.body_cstore",
   [
