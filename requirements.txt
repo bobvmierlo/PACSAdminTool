@@ -17,7 +17,7 @@ numpy~=2.5
 python-gdcm~=3.2
 
 # HL7
-hl7~=0.5
+hl7~=0.6
 
 # Web server (web version only)
 flask~=3.1
@@ -29,7 +29,7 @@ requests~=2.34
 
 
 # Windows service support (PacsAdminToolWeb.exe --install-service)
-pywin32>=306; sys_platform == "win32"
+pywin32>=312; sys_platform == "win32"
 
 # System tray icon
 pystray~=0.19
