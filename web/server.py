@@ -145,7 +145,7 @@ _PUBLIC_PATHS    = {"/api/health"}
 # transport). They are still authenticated, but do not count as user
 # activity for the idle timeout.
 _PASSIVE_PREFIXES = ("/socket.io", "/api/jobs/", "/api/docker-update-state",
-                     "/api/scp/status", "/api/hl7/listener/status")
+                     "/api/scp/status", "/api/monitor/status", "/api/hl7/listener/status")
 
 
 def _is_passive_request(path: str) -> bool:
@@ -260,6 +260,21 @@ def _start_relay():
 
 
 _start_relay()
+
+
+def _start_monitor():
+    """Start watching the DICOM nodes (does nothing until it is enabled)."""
+    try:
+        from web.monitor import start
+        start(lambda: ctx.config, APP_DIR)
+    except Exception:
+        logger.exception("Could not start the monitoring")
+
+
+_start_monitor()
+
+from web.routes.import_routes import delete_leftovers as _delete_import_leftovers  # noqa: E402
+_delete_import_leftovers()
 
 # ===========================================================================
 # Register route blueprints

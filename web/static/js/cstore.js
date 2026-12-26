@@ -29,6 +29,7 @@ async function doCStore() {
   form.append("ae_title", ae.ae_title);
   form.append("host",     ae.host);
   form.append("port",     ae.port);
+  if (ae.calling_ae) form.append("calling_ae", ae.calling_ae);
   [...input.files].forEach(f => form.append("files[]", f));
 
   appendLog("log-cstore", now(), `Uploading ${input.files.length} file(s) to server…`);

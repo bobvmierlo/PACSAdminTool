@@ -71,7 +71,7 @@ def hl7_templates_list():
     from hl7_templates import load_templates
     templates = load_templates()
     return jsonify([
-        {"name": t["name"], "description": t["description"], "filename": t["filename"]}
+        {k: t[k] for k in ("name", "description", "filename", "custom", "host", "port")}
         for t in templates
     ])
 
@@ -88,37 +88,21 @@ def hl7_template_get(filename):
 
 @bp.route("/api/hl7/templates/save", methods=["POST"])
 def hl7_template_save():
-    """Save a new HL7 template file to the templates directory."""
-    import re
-    from hl7_templates import TEMPLATES_DIR
+    """Save a message, with or without fill-in fields, for later use."""
+    from hl7_templates import save_template
     d = request.get_json(silent=True) or {}
-    name = (d.get("name") or "").strip()
-    body = (d.get("body") or "").strip()
-    desc = (d.get("description") or "").strip()
+    name = str(d.get("name") or "").strip()
+    body = str(d.get("body") or "").strip()
     if not name:
         return jsonify({"ok": False, "error": "Template name is required"}), 400
     if not body:
         return jsonify({"ok": False, "error": "Template body is required"}), 400
-
-    # Derive a safe filename from the name
-    safe = re.sub(r"[^\w\- ]", "", name).strip().replace(" ", "_")
-    if not safe:
-        safe = "Custom_Template"
-    filename = f"{safe}.hl7"
-    filepath = os.path.join(TEMPLATES_DIR, filename)
-
-    # Build file content: metadata comments + body
-    lines = [f"# name: {name}"]
-    if desc:
-        lines.append(f"# description: {desc}")
-    lines.append("")
-    # Normalise line endings to \n for storage
-    lines.extend(body.replace("\r\n", "\n").replace("\r", "\n").split("\n"))
-    content = "\n".join(lines)
-
+    port = d.get("port") or None
+    if port is not None and (not str(port).isdigit() or not 1 <= int(port) <= 65535):
+        return jsonify({"ok": False, "error": "Port must be between 1 and 65535"}), 400
     try:
-        with open(filepath, "w", encoding="utf-8") as fh:
-            fh.write(content)
+        filename = save_template(name, body, str(d.get("description") or "").strip(),
+                                 str(d.get("host") or "").strip(), port)
     except OSError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 500
 
@@ -127,35 +111,81 @@ def hl7_template_save():
     return jsonify({"ok": True, "filename": filename})
 
 
+@bp.route("/api/hl7/templates/<filename>", methods=["DELETE"])
+@require_login
+def hl7_template_delete(filename):
+    """Delete a saved message (not the ones that come with the program)."""
+    from hl7_templates import delete_template
+    if not delete_template(filename):
+        return jsonify({"ok": False, "error": "Not a saved message."}), 404
+    _audit("hl7.template.delete", ip=_req_ip(), user=_req_user(),
+           detail={"filename": filename})
+    return jsonify({"ok": True})
+
+
 @bp.route("/api/hl7/send", methods=["POST"])
 def hl7_send():
-    """Send an HL7 message via MLLP."""
+    """Send an HL7 message via MLLP.
+
+    With "values" the fill-in fields ({acc}, {pid}, …) are replaced first; a
+    field without a value is an error. "new_control_id" gives the message a
+    fresh MSH-10. "preview" returns the finished message without sending it.
+    ``ok`` means the receiver accepted the message, not just received it.
+    """
+    from hl7_module import placeholders as ph
+    from hl7_module.messaging import send_mllp
+
     d = request.get_json(silent=True)
-    err = _require_hl7_fields(d)
-    if err:
-        return err
+    if not (isinstance(d, dict) and d.get("preview") and d.get("message")):
+        err = _require_hl7_fields(d)
+        if err:
+            return err
+    values = d.get("values")
+    if values is not None and not isinstance(values, dict):
+        return _bad_request("'values' must be an object.")
+    message = str(d["message"]).replace("\r\n", "\r").replace("\n", "\r")
+    control_id = ph.new_control_id() if values is not None or d.get("new_control_id") else ""
+    if values is not None:
+        message, missing = ph.fill(message, values, control_id)
+        if missing:
+            return jsonify({"ok": False, "missing": missing,
+                            "error": "No value for: " + ", ".join(missing)}), 400
+    if d.get("new_control_id"):
+        message = ph.set_control_id(message, control_id)
+    if d.get("preview"):
+        return jsonify({"ok": True, "message": message})
+
+    detail = {"host": d["host"], "port": d["port"], "control_id": ph.control_id_of(message)}
     debug = bool(d.get("debug", False))
     try:
-        from hl7_module.messaging import send_mllp
         to = _client_room()
         debug_active = debug or logger.isEnabledFor(logging.DEBUG)
         dbg = (lambda m: _log("hl7_send", m, "debug", to=to)) if debug_active else None
-        ok, response = send_mllp(
-            d["host"], int(d["port"]),
-            d["message"].replace("\n", "\r"),
-            debug_callback=dbg)
-        _log("hl7_send", f"{'ACK received' if ok else 'FAILED'}: {response[:200]}",
+        delivered, response = send_mllp(d["host"], int(d["port"]), message, debug_callback=dbg)
+        ack = ph.read_ack(response) if delivered else {}
+        problem = "" if delivered else response
+        if delivered and not response.strip():
+            problem = "The receiver closed the connection without an acknowledgement."
+        elif ack and ack["code"] not in ("AA", "CA"):
+            problem = f"The receiver refused the message ({ack['code'] or 'no code'})" \
+                      + (f": {ack['text']}" if ack["text"] else ".")
+        elif ack and ack["control_id"] and detail["control_id"] \
+                and ack["control_id"] != detail["control_id"]:
+            problem = (f"The acknowledgement is for another message "
+                       f"({ack['control_id']} instead of {detail['control_id']}).")
+        ok = not problem
+        _log("hl7_send", f"ACK received: {response[:200]}" if ok else f"FAILED: {problem[:200]}",
              "ok" if ok else "err", to=to)
         _audit("hl7.send", ip=_req_ip(), user=_req_user(),
-               detail={"host": d["host"], "port": d["port"]},
-               result="ok" if ok else "error", error=None if ok else response[:200])
-        return jsonify({"ok": ok, "response": response})
+               detail={**detail, **({"ack": ack["code"]} if ack else {})},
+               result="ok" if ok else "error", error=problem[:200] or None)
+        return jsonify({"ok": ok, "response": response or problem, "error": problem,
+                        "ack": ack, "message": message})
     except Exception as e:
         logger.exception("HL7 Send error")
-        _audit("hl7.send", ip=_req_ip(), user=_req_user(),
-               detail={"host": d.get("host"), "port": d.get("port")},
+        _audit("hl7.send", ip=_req_ip(), user=_req_user(), detail=detail,
                result="error", error=str(e))
-        return jsonify({"ok": False, "response": str(e)}), 500
+        return jsonify({"ok": False, "response": str(e), "error": str(e)}), 500
 
 
 @bp.route("/api/hl7/listener/start", methods=["POST"])

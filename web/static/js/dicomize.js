@@ -1146,8 +1146,12 @@ async function dzOruIanSaveTemplate() {
 
 // ── Worklist → DICOMize ────────────────────────────────────────────
 let _dzWlResults = [];
+let _dzWlOnSelect = null;
 
-function openDzWorklistModal() {
+/** onSelect(row) receives the chosen order; without it the form is filled. */
+function openDzWorklistModal(onSelect = null) {
+  _dzWlOnSelect = onSelect;
+  document.getElementById("dz-wl-hint").style.display = onSelect ? "none" : "";
   dzWlLoadPresets();
   document.getElementById("dz-wl-modal").classList.add("open");
 }
@@ -1258,6 +1262,11 @@ async function dzWlQuery() {
 function dzWlSelectItem(idx) {
   const r = _dzWlResults[idx];
   if (!r) return;
+  if (_dzWlOnSelect) {
+    closeDzWorklistModal();
+    _dzWlOnSelect(r);
+    return;
+  }
 
   document.getElementById("dz-patient-name").value = r.PatientName      || "";
   document.getElementById("dz-patient-id").value   = r.PatientID        || "";

@@ -235,6 +235,18 @@ function _buildAnonFD() {
   return fd;
 }
 
+/** Say what happened, including what was left out and what needs a look. */
+function _anonReport(done, failed, warnings, zip) {
+  const parts = [done];
+  if (failed)   parts.push("⚠ " + i18n("anonymizer.failed", { n: failed }));
+  if (warnings) parts.push("⚠ " + i18n("anonymizer.warnings", { n: warnings }));
+  if (zip && (failed || warnings)) parts.push(i18n("anonymizer.see_zip"));
+  const status = document.getElementById("anon-status");
+  status.style.whiteSpace = "pre-line";
+  status.textContent = parts.join(" ");
+  if (failed || warnings) toast(parts.slice(1).join(" "), "warn", 10000);
+}
+
 async function doAnonymize() {
   if (_anonFiles.length === 0) { toast("Add at least one DICOM file first.", "warn"); return; }
   const status = document.getElementById("anon-status");
@@ -256,13 +268,8 @@ async function doAnonymize() {
     a.download = fn;
     a.click();
     URL.revokeObjectURL(a.href);
-    const warnCount = parseInt(res.headers.get("X-Anonymize-Warnings") || "0", 10);
-    if (warnCount > 0) {
-      status.textContent = `Done — downloaded ${fn}. ⚠ ${warnCount} warning(s) — see ANONYMIZATION_WARNINGS.txt in the ZIP (possible burned-in PHI).`;
-      toast(`${warnCount} file(s) may contain burned-in PHI — check ANONYMIZATION_WARNINGS.txt in the ZIP.`, "warn");
-    } else {
-      status.textContent = `Done — downloaded ${fn}`;
-    }
+    const n = name => parseInt(res.headers.get(name) || "0", 10);
+    _anonReport(i18n("anonymizer.downloaded", { file: fn }), n("X-Anonymize-Failed"), n("X-Anonymize-Warnings"), true);
   } catch (e) {
     status.textContent = "Error: " + e;
   }
@@ -288,12 +295,12 @@ async function doAnonymizeAndSend() {
   try {
     const res = await fetch("/api/dicom/anonymize-and-store", { method: "POST", body: fd });
     const d   = await res.json().catch(() => ({}));
-    let text  = d.message || (d.ok ? "Done." : "Error: " + (d.error || res.statusText));
-    if (d.warnings && d.warnings.length) {
-      text += ` ⚠ ${d.warnings.length} warning(s) — possible burned-in PHI.`;
-      toast(`${d.warnings.length} file(s) may contain burned-in PHI — visual review recommended.`, "warn");
+    if (d.sent === undefined) {
+      status.textContent = "Error: " + (d.error || d.message || res.statusText);
+      return;
     }
-    status.textContent = text;
+    _anonReport(d.message, (d.errors || []).length, (d.warnings || []).length, false);
+    if (d.errors && d.errors.length) status.textContent += "\n" + d.errors.join("\n");
   } catch (e) {
     status.textContent = "Error: " + e;
   }

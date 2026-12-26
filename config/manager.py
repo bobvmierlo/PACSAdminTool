@@ -70,6 +70,16 @@ DEFAULT_CONFIG = {
         # Set when the app is only reachable through an HTTPS reverse proxy.
         "behind_https_proxy": False,
     },
+    # Watch the remote AEs and the relay (see web/monitor.py).
+    "monitoring": {
+        "enabled": False,
+        "interval_minutes": 5,
+        "failures_before_alert": 3,
+        "excluded": [],         # names of remote AEs that are not watched
+        "relay": True,
+        "webhook_url": "",      # secret: whoever has it can post messages
+        "webhook_format": "auto",
+    },
     "log_level": "INFO",
     # Rotated audit logs are kept this long, but the whole log directory is
     # capped at 500 MB — when that limit is hit the oldest logs go first.

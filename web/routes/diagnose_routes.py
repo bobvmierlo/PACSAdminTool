@@ -20,6 +20,7 @@ from web.audit import log as _audit
 from web.auth import require_login
 from web.helpers import (
     _bad_request,
+    _calling_ae,
     _dicom_tls,
     _local_ae,
     _req_ip,
@@ -35,9 +36,25 @@ bp = Blueprint("diagnose", __name__)
 _lock = threading.Lock()
 _running: dict = {}     # {"job_id": ..., "diagnosis": ...} while one runs
 
+# The listener has room for one tap; an import may retrieve at the same time.
+_receiver_lock = threading.Lock()
+RECEIVER_WAIT = 300
+
 
 @contextmanager
 def _receiver(sink, sop_classes, on_negotiated):
+    """The receiver below, for one retrieve at a time."""
+    if not _receiver_lock.acquire(timeout=RECEIVER_WAIT):
+        raise OSError("the receiver is in use by another retrieve; try again later")
+    try:
+        with _open_receiver(sink, sop_classes, on_negotiated):
+            yield
+    finally:
+        _receiver_lock.release()
+
+
+@contextmanager
+def _open_receiver(sink, sop_classes, on_negotiated):
     """Deliver C-STORE requests to our AE title to *sink* (for C-MOVE).
 
     Uses the DICOM Receiver when it is running, since only one listener can
@@ -120,7 +137,7 @@ def diagnose_start():
         try:
             diagnosis = StudyDiagnosis(
                 _local_ae(), _server(d), study_uid=study_uid, accession=accession,
-                method=method, tls=_dicom_tls(), receiver=_receiver,
+                method=method, tls=_dicom_tls(), receiver=_receiver, calling_ae=_calling_ae(d),
                 progress=on_progress, **servers)
         except Exception as exc:
             logger.exception("Diagnosis setup error")

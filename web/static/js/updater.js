@@ -344,7 +344,7 @@ function _updShowError(msg) {
 
 async function loadHL7Template() {
   // Fetch the full body of the selected template from the server,
-  // then substitute placeholders from the quick-fill fields.
+  // its {fields} are filled in when the message is sent.
   const filename = document.getElementById("hl7-template").value;
   if (!filename) { toast(i18n("hl7.no_template_selected"), "warn"); return; }
 
@@ -358,41 +358,14 @@ async function loadHL7Template() {
     toast(`Could not load template: ${e}`, "err"); return;
   }
 
-  // Build substitution values from the quick-fill fields
-  const ts    = new Date().toISOString().replace(/[-:T.]/g, "").slice(0, 14);
-  const msgid = "MSG" + ts;
-  const nm    = document.getElementById("hl7-pname").value || "PATIENT^TEST";
-  const parts = nm.split("^");
-
-  const subs = {
-    ts,
-    msgid,
-    pid:             document.getElementById("hl7-pid").value   || "PID001",
-    name:            nm,
-    name_last:       parts[0] || "PATIENT",
-    name_first:      parts[1] || "TEST",
-    dob:             dateToDisom(document.getElementById("hl7-dob").value) || "19800101",
-    sex:             document.getElementById("hl7-sex").value   || "U",
-    acc:             document.getElementById("hl7-acc").value   || "ACC001",
-    proc_code:       document.getElementById("hl7-code").value  || "RADPROC",
-    proc_desc:       document.getElementById("hl7-desc").value  || "Radiology Procedure",
-    modality:        document.getElementById("hl7-mod").value   || "CT",
-    study_uid:       document.getElementById("hl7-suid").value  || "",
-    sending_app:     document.getElementById("hl7-sapp").value  || "RIS",
-    sending_fac:     document.getElementById("hl7-sfac").value  || "HOSPITAL",
-    recv_app:        document.getElementById("hl7-rapp").value  || "PACS",
-    recv_fac:        document.getElementById("hl7-rfac").value  || "HOSPITAL",
-    assigning_auth:  document.getElementById("hl7-auth").value  || "HOSP",
-  };
-
-  // Replace every {placeholder} in the body
-  let filled = body;
-  for (const [key, val] of Object.entries(subs)) {
-    // Use a global regex replace for each key
-    filled = filled.split(`{${key}}`).join(val);
-  }
-
   // Show \r as newlines so the editor is readable
-  document.getElementById("hl7-message").value = filled.replace(/\r/g, "\n");
+  document.getElementById("hl7-message").value = body.replace(/\r/g, "\n");
+  hl7RenderExtraFields();
+  const tmpl = hl7TemplateList.find(t => t.filename === filename);
+  if (tmpl && tmpl.host) {
+    document.getElementById("hl7-host").value = tmpl.host;
+    document.getElementById("hl7-port").value = tmpl.port || 2575;
+  }
+  if (tmpl && tmpl.custom) document.getElementById("hl7-save-name").value = tmpl.name;
 }
 

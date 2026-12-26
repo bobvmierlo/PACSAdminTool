@@ -8,7 +8,8 @@ let cfindResults = [];  // keep results for retrieve and detail popup
 
 function cfindExtraTags() {
   const raw = document.getElementById("cfind-extra-tags")?.value || "";
-  return raw.split(",").map(s => s.trim()).filter(Boolean);
+  // Commas inside "(gggg,eeee)" or "(gggg,eeee,Creator)" belong to the tag.
+  return raw.split(/,(?![^(]*\))/).map(s => s.trim()).filter(Boolean);
 }
 
 function cfindMethodChanged() {

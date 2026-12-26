@@ -56,6 +56,7 @@ QUARANTINE_STAGES = {
     "pixel_error": "Pixel data could not be blacked out",
     "patient":     "Patient is not registered for this project",
     "destination": "No destination for this sender",
+    "leak":        "The original patient could still be found after de-identification",
     "error":       "Processing error",
     "send":        "Destination refused the object",
 }
@@ -297,11 +298,18 @@ class _Stats:
         self.sent = 0
         self.dropped = 0
         self.quarantined = 0
+        self.quarantined_by_stage: dict[str, int] = {}
         self.send_errors = 0
+        self.send_failures_in_a_row = 0
+        self.last_send_error = None
         self.last_received = None
         self.last_sent = None
         self.last_error = None
         self.last_error_at = None
+
+    def add_quarantined(self, stage: str) -> None:
+        self.quarantined += 1
+        self.quarantined_by_stage[stage] = self.quarantined_by_stage.get(stage, 0) + 1
 
     def to_dict(self):
         return dict(self.__dict__)
@@ -321,6 +329,7 @@ class RelayPipeline:
         for d in (self.incoming, self.outgoing, self.quarantine):
             os.makedirs(d, exist_ok=True)
         self.stats = _Stats()
+        self.run_id = secrets.token_hex(4)      # tells one run's counters from another's
         self._listener = None
         self._stop = threading.Event()
         self._wake_worker = threading.Event()
@@ -586,6 +595,7 @@ class RelayPipeline:
                     self.manager.log(self, f"Released by a user without blackout: {risk}", "warn")
 
         # 5. Header
+        from dicom.deid.verify import collect_identifiers, mask_identifiers, verify_file
         deid = self._deidentifier()
         accession = None
         if c.get("accession") == "hash" and (orig_acc or orig_study):
@@ -605,16 +615,35 @@ class RelayPipeline:
                 "ClinicalTrialSiteName": t.get("site_name") or "",
                 "ClinicalTrialSubjectID": pseudo_id,
             }
+        # What must be gone afterwards, except what the project keeps on purpose.
+        ids = collect_identifiers(
+            ds, keep=deid.opts.keep_tags, uids=not deid.opts.uids,
+            replacements=[pseudo_id, accession or "", *set_values.values()])
         deid.apply(ds, patient_id=pseudo_id, patient_name=pseudo_id, accession=accession,
                    shift_days=shift, extra_methods=extra_methods, set_values=set_values)
 
-        # 6. Hand over to the exporter
+        masked = mask_identifiers(ds, ids)
+        if masked:
+            self.manager.log(self, "The original patient was still mentioned in "
+                                   f"{', '.join(masked)} — replaced by ***", "warn")
+
+        # 6. Write, read back and check, then hand over to the exporter
         new_study = str(getattr(ds, "StudyInstanceUID", "") or "")
         new_sop = str(getattr(ds, "SOPInstanceUID", "") or "") or secrets.token_hex(8)
         dest_dir = self._dest_dir(dest)
         final = os.path.join(dest_dir, re.sub(r"[^0-9.]", "_", new_sop)[:120] + ".dcm")
         tmp = final + ".part"
         save_dataset(ds, tmp)
+        try:
+            leaks = verify_file(tmp, ids)
+        except Exception as exc:
+            os.unlink(tmp)
+            return self._to_quarantine(path, meta, "error",
+                                       f"the result could not be read back: {exc}")
+        if leaks:
+            os.unlink(tmp)
+            return self._to_quarantine(path, meta, "leak",
+                                       "still present in " + ", ".join(leaks))
         os.replace(tmp, final)
         _atomic_write_json(final[:-4] + ".json", {"study": new_study})
 
@@ -676,7 +705,7 @@ class RelayPipeline:
         except OSError as exc:
             self.manager.log(self, f"Could not quarantine instance: {exc}", "err")
             return "error"
-        self.stats.quarantined += 1
+        self.stats.add_quarantined(stage)
         self.stats.last_error = reason
         self.stats.last_error_at = _now_iso()
         self.manager.log(self, f"Quarantined ({QUARANTINE_STAGES.get(stage, stage)}): {reason}",
@@ -791,6 +820,8 @@ class RelayPipeline:
         self._backoff = min(300.0, max(5.0, self._backoff * 2))
         self._backoff_until = time.time() + self._backoff
         self.stats.send_errors += 1
+        self.stats.send_failures_in_a_row += 1
+        self.stats.last_send_error = msg
         self.stats.last_error = msg
         self.stats.last_error_at = _now_iso()
         self.manager.log(self, f"{msg} — retrying in {int(self._backoff)} s", "err")
@@ -823,7 +854,7 @@ class RelayPipeline:
             calling = self.cfg.get("calling_ae") or self.cfg["ae_title"]
             ok, msg = c_store(calling, preset["host"], int(preset["port"]), preset["ae_title"],
                               paths, tls=self.manager.tls(), file_result=on_result)
-            if not ok:
+            if not ok and not results:
                 self._fail_backoff(f"Could not connect to {preset['ae_title']}@"
                                    f"{preset['host']}:{preset['port']}: {msg}")
                 return
@@ -863,6 +894,7 @@ class RelayPipeline:
                                    f"{preset['ae_title']}")
                 return
             self._backoff = 0.0
+            self.stats.send_failures_in_a_row = 0
             if len(files) == _SEND_BATCH:
                 self._wake_export.set()
 
@@ -889,7 +921,7 @@ class RelayPipeline:
         except OSError:
             pass
         self._attempts.pop(path, None)
-        self.stats.quarantined += 1
+        self.stats.add_quarantined("send")
         self.manager.log(self, f"Quarantined after repeated refusal: {detail}", "err")
 
     def status(self) -> dict:

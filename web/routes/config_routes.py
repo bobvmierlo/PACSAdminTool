@@ -5,7 +5,7 @@ import logging
 from flask import Blueprint, jsonify, request
 
 import web.context as ctx
-from web.audit import log as _audit
+from web.audit import changes as _changes, log as _audit
 from web.auth import require_login, is_admin
 from web.helpers import _req_ip, _req_user
 
@@ -30,6 +30,7 @@ _CONFIG_SCHEMA = {
     "language":          str,
     "audit_retention_days": int,
     "dicom_tls":         dict,
+    "monitoring":        dict,
 }
 
 _LOG_LEVELS   = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
@@ -37,7 +38,7 @@ _MAX_ALLOWLIST = 256
 _MAX_AE_TITLE = 16
 
 # Keys in _CONFIG_SCHEMA that only admins may write
-_ADMIN_WRITE_KEYS = frozenset({"local_ae", "remote_aes", "dicomweb_presets", "hl7", "hl7_servers", "web", "dicom_tls", "audit_retention_days"})
+_ADMIN_WRITE_KEYS = frozenset({"local_ae", "remote_aes", "dicomweb_presets", "hl7", "hl7_servers", "web", "dicom_tls", "audit_retention_days", "monitoring"})
 _MAX_HOST_LEN = 253
 
 
@@ -161,6 +162,11 @@ def _validate_config_payload(data: dict) -> str | None:
                 return "web.session_timeout_minutes must be an integer between 1 and 720."
         if "behind_https_proxy" in web and not isinstance(web["behind_https_proxy"], bool):
             return "web.behind_https_proxy must be a boolean."
+    if "monitoring" in data:
+        from web.monitor import validate
+        err = validate(data["monitoring"])
+        if err:
+            return err
     if "dicom_tls" in data:
         tls = data["dicom_tls"]
         if "enabled" in tls and not isinstance(tls["enabled"], bool):
@@ -174,7 +180,11 @@ def _validate_config_payload(data: dict) -> str | None:
 @bp.route("/api/config", methods=["GET"])
 def get_config():
     """Return the current config as JSON."""
-    return jsonify(ctx.config)
+    config = ctx.config
+    if not is_admin() and (config.get("monitoring") or {}).get("webhook_url"):
+        # Whoever knows this address can post messages in the channel.
+        config = {**config, "monitoring": {**config["monitoring"], "webhook_url": ""}}
+    return jsonify(config)
 
 
 @bp.route("/api/config", methods=["POST"])
@@ -201,6 +211,7 @@ def save_config_route():
         logger.warning("Non-admin attempted to write admin-only config keys: %s", sorted(restricted))
         return jsonify({"ok": False, "error": "Admin access required."}), 403
     logger.debug("Config update keys: %s", list(data.keys()))
+    changed = _changes({k: ctx.config.get(k) for k in data}, data)
     ctx.config.update(data)
     save_config(ctx.config)
     if "log_level" in data:
@@ -211,5 +222,5 @@ def save_config_route():
         set_language(data["language"])
         logger.info("Language changed to %s", data["language"])
     _audit("config.save", ip=_req_ip(), user=_req_user(),
-           detail={"keys": sorted(data.keys())})
+           detail={"keys": sorted(data.keys()), "changes": changed})
     return jsonify({"ok": True})

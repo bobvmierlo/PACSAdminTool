@@ -8,7 +8,9 @@ from datetime import datetime, timezone
 from flask import Blueprint, jsonify, request
 
 import config.manager as config_manager
-from web.auth import is_admin, require_login
+from web import audit
+from web.auth import is_admin, require_admin, require_login
+from web.helpers import _req_ip, _req_user
 
 logger = logging.getLogger(__name__)
 
@@ -90,3 +92,25 @@ def logs_get_content():
         "returned": len(tail),
         "lines":    [ln.rstrip("\n") for ln in tail],
     })
+
+
+@bp.route("/api/audit/verify", methods=["POST"])
+@require_admin
+def audit_verify():
+    """Check the audit log for edited, inserted or removed records."""
+    result = audit.verify()
+    audit.log("system.audit_verify", ip=_req_ip(), user=_req_user(),
+              detail={"records": result["records"], "problems": result["problem_count"]},
+              result="ok" if result["intact"] else "error")
+    return jsonify({"ok": True, **result})
+
+
+@bp.route("/api/audit/changes", methods=["GET"])
+@require_admin
+def audit_changes():
+    """The latest settings changes with their old and new values."""
+    try:
+        limit = max(1, min(int(request.args.get("limit", 100)), 1000))
+    except ValueError:
+        limit = 100
+    return jsonify({"ok": True, "entries": audit.recent_changes(limit)})

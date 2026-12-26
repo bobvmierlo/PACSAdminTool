@@ -17,8 +17,10 @@ segment per line in your text editor.
 
 PLACEHOLDER SUBSTITUTION
 ------------------------
-Use {placeholder} syntax anywhere in the message body. The tool will
-substitute these from the quick-fill fields when you click "Load Template".
+Use {placeholder} syntax anywhere in the message body. The tool replaces
+these with the values from the fields when the message is sent.
+Messages saved from the "Send HL7" tab use the same format. They are stored
+in the hl7_templates folder of the data directory, not in this one.
 
 Standard placeholders (always available):
   {ts}              Current timestamp  (YYYYMMDDHHmmss)
@@ -40,8 +42,9 @@ Standard placeholders (always available):
   {recv_fac}        MSH-6  Receiving facility
   {assigning_auth}  PID-3 assigning authority  (e.g. HOSP)
 
-Any {placeholder} not recognised is left as-is so you can see what still
-needs filling in.
+{accession}, {patient_id}, {patient_name}, {birth_date}, {timestamp} and
+{control_id} are accepted as well. Any other name, such as {ward}, becomes an
+extra field on the Send HL7 tab.
 
 EXAMPLE - adding your own template
 -----------------------------------
