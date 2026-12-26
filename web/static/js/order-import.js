@@ -9,10 +9,15 @@ let _oiBusy   = false;
 const _OI_BATCH_FILES = 100;
 const _OI_BATCH_BYTES = 64 * 1024 * 1024;
 
-function _oiStatus(text, level) {
-  const el = document.getElementById("oi-status");
+let _oiFound  = [];       // studies the PACS found
+let _oiFoundAE = null;    // the PACS they were found in
+let _oiStopped = false;
+
+function _oiStatus(text, level, id = "oi-status") {
+  const el = document.getElementById(id);
   el.textContent = text;
-  el.style.color = level === "err" ? "#dc2626" : level === "ok" ? "#16a34a" : "#888";
+  el.style.color = level === "err" ? "#dc2626" : level === "ok" ? "#16a34a"
+    : level === "warn" ? "#b45309" : "#888";
 }
 
 async function _oiJson(url, body) {
@@ -28,6 +33,133 @@ function _oiSetBusy(busy) {
   _oiBusy = busy;
   document.querySelectorAll("#tab-order_import .oi-action").forEach(b => { b.disabled = busy; });
 }
+
+/** Show the fields for images in the PACS or for those on a CD. */
+function oiSource() {
+  const pacs = document.querySelector('input[name="oi-source"]:checked').value === "pacs";
+  document.getElementById("oi-from-pacs").style.display = pacs ? "" : "none";
+  document.getElementById("oi-from-files").style.display = pacs ? "none" : "";
+}
+
+// ── from the PACS ───────────────────────────────────────────────────────────
+
+const _oiFindStatus = (text, level) => _oiStatus(text, level, "oi-find-status");
+
+async function oiFind() {
+  if (_oiBusy) return;
+  const ae = getAE("oisrc");
+  if (!ae) return;
+  const value = id => document.getElementById(id).value.trim();
+  const from = dateToDisom(value("oi-find-from")), to = dateToDisom(value("oi-find-to"));
+  const query = {
+    patient_id: value("oi-find-pid"), patient_name: value("oi-find-name"),
+    accession: value("oi-find-acc"), modality: value("oi-find-mod"),
+    study_date: from && from === to ? from : from || to ? `${from}-${to}` : "",
+  };
+  if (!Object.values(query).some(Boolean)) { toast(i18n("order_import.need_filter"), "warn"); return; }
+  _oiSetBusy(true);
+  _oiFindStatus(i18n("order_import.finding"));
+  _oiFound = [];
+  _oiRenderFound();
+  try {
+    const d = await _oiJson("/api/dicom/find", {
+      ...ae, ...query, query_level: "STUDY",
+      extra_tags: ["0010,0030", "0008,0080"],     // date of birth, institution
+    });
+    if (!d.ok) throw new Error(d.message || d.error);
+    _oiFoundAE = ae;
+    _oiFound = d.results.filter(r => r.StudyUID).sort((a, b) => b.StudyDate.localeCompare(a.StudyDate));
+    _oiFindStatus(i18n("order_import.found", { n: _oiFound.length }), _oiFound.length ? "" : "err");
+  } catch (e) {
+    _oiFindStatus(String(e.message || e), "err");
+  } finally {
+    _oiSetBusy(false);
+  }
+  _oiRenderFound();
+}
+
+function _oiRenderFound() {
+  document.getElementById("oi-found-wrap").style.display = _oiFound.length ? "" : "none";
+  document.getElementById("oi-fetch").style.display = _oiFound.length ? "" : "none";
+  document.getElementById("oi-found").innerHTML = _oiFound.map((r, i) => `
+    <tr>
+      <td><input type="checkbox" class="oi-found" value="${i}" ${_oiFound.length === 1 ? "checked" : ""}
+                 aria-label="${escapeHtml(r.Description || r.StudyDate)}"></td>
+      <td>${escapeHtml(r.PatientName)}</td><td>${escapeHtml(r.PatientID)}</td>
+      <td>${escapeHtml(formatDicomDate(r.PatientBirthDate))}</td>
+      <td>${escapeHtml(formatDicomDate(r.StudyDate))}</td>
+      <td>${escapeHtml(r.Modality)}</td><td>${escapeHtml(r.Description)}</td>
+      <td>${escapeHtml(r.Institution)}</td><td>${escapeHtml(r.Accession)}</td>
+      <td>${escapeHtml(r.Instances)}</td>
+    </tr>`).join("");
+}
+
+async function oiFetch() {
+  if (_oiBusy) return;
+  const chosen = [...document.querySelectorAll(".oi-found:checked")].map(c => _oiFound[c.value]);
+  if (!chosen.length) { toast(i18n("order_import.need_found"), "warn"); return; }
+  const stop = document.getElementById("oi-stop");
+  _oiSetBusy(true);
+  _oiStopped = false;
+  stop.style.display = "";
+  let missing = 0;
+  try {
+    for (const [i, study] of chosen.entries()) {
+      const d = await _oiJson("/api/import/fetch", {
+        ..._oiFoundAE, study_uid: study.StudyUID, import_id: _oiImport ? _oiImport.import_id : "",
+      });
+      if (!d.ok) throw new Error(d.error || d.message);
+      if (!_oiImport) _oiImport = { import_id: d.import_id, images: 0, skipped: 0, studies: [] };
+      const job = await _oiFollow(d.job_id, j => _oiFindStatus(i18n("order_import.fetching", {
+        study: `${i + 1}/${chosen.length}`,
+        n: j.counts?.done ?? 0, total: j.counts?.total || "?",
+      })));
+      _oiImport = job;
+      missing += Math.max(0, (job.expected || 0) - job.received);
+    }
+    if (missing) _oiFindStatus(i18n("order_import.fetched_missing", { n: _oiImport.images, missing }), "warn");
+    else _oiFindStatus(i18n("order_import.fetched", { n: _oiImport.images }), "ok");
+    // Normally it goes back to where it came from.
+    if (document.getElementById("oi-ae").value === "REMOTE_AE") {
+      for (const f of ["preset", "ae", "host", "port", "calling-ae"]) {
+        document.getElementById(`oi-${f}`).value = document.getElementById(`oisrc-${f}`).value;
+      }
+    }
+  } catch (e) {
+    if (_oiStopped) _oiImport = null;
+    _oiFindStatus(_oiStopped ? i18n("order_import.stopped") : String(e.message || e), "err");
+  } finally {
+    stop.style.display = "none";
+    _oiSetBusy(false);
+  }
+  _oiRenderStudies();
+  _oiRenderOrder();
+  await _oiCheck();
+}
+
+/** Stops the retrieve; the server also deletes what this import had so far. */
+async function oiStop() {
+  if (!_oiImport) return;
+  _oiStopped = true;
+  await fetch(`/api/import/${_oiImport.import_id}`, { method: "DELETE" }).catch(() => {});
+}
+
+/** Wait for a background job; returns it when completed, otherwise throws. */
+async function _oiFollow(jobId, onProgress) {
+  for (;;) {
+    await new Promise(r => setTimeout(r, 700));
+    let res;
+    try {
+      res = await (await fetch(`/api/jobs/${jobId}`)).json();
+    } catch { continue; }                // connection lost for a moment
+    if (!res.ok) throw new Error(res.error);
+    if (res.job.state === "completed") return res.job;
+    if (res.job.state !== "running") throw new Error(res.job.message || res.job.state);
+    onProgress(res.job);
+  }
+}
+
+// ── from a CD ───────────────────────────────────────────────────────────────
 
 /** Upload in portions, so that a whole CD does not have to fit in one request. */
 async function oiUpload(input) {
@@ -71,17 +203,21 @@ async function oiClear() {
   _oiImport = null;
   _oiOrder = null;
   _oiChecks = {};
+  _oiFound = [];
+  _oiRenderFound();
   _oiRenderStudies();
   _oiRenderOrder();
+  _oiFindStatus("");
   _oiStatus("");
 }
 
 function _oiRenderStudies() {
   const studies = _oiImport ? _oiImport.studies : [];
   document.getElementById("oi-studies-wrap").style.display = studies.length ? "" : "none";
+  document.getElementById("oi-ready-title").style.display = studies.length ? "" : "none";
   document.getElementById("oi-studies").innerHTML = studies.map(s => `
     <tr>
-      <td><input type="checkbox" class="oi-study" value="${escapeHtml(s.key)}" ${studies.length === 1 ? "checked" : ""}
+      <td><input type="checkbox" class="oi-study" value="${escapeHtml(s.key)}" ${studies.length === 1 || s.from_pacs ? "checked" : ""}
                  onchange="_oiCheck()" aria-label="${escapeHtml(s.StudyDescription || s.StudyDate)}"></td>
       <td>${escapeHtml(s.PatientName)}</td><td>${escapeHtml(s.PatientID)}</td>
       <td>${escapeHtml(formatDicomDate(s.PatientBirthDate))}</td>
@@ -116,7 +252,12 @@ function _oiRenderOrder() {
        formatDicomDate(o.ScheduledDate)].filter(Boolean).join("  ·  ")
     : i18n("order_import.no_order");
   const keep = document.getElementById("oi-keep-uid");
-  const noUid = !!o && !o.StudyInstanceUID;
+  // What is in the PACS already always gets new UIDs, next to the original.
+  const chosen = _oiSelected();
+  const fromPacs = !!_oiImport && _oiImport.studies.some(s => s.from_pacs && chosen.includes(s.key));
+  document.getElementById("oi-keep-row").style.display = fromPacs ? "none" : "flex";
+  if (fromPacs) keep.checked = false;
+  const noUid = !!o && !o.StudyInstanceUID && !fromPacs;
   if (noUid) keep.checked = true;
   keep.disabled = noUid;
   document.getElementById("oi-no-uid").style.display = noUid ? "" : "none";
@@ -128,6 +269,7 @@ async function _oiCheck() {
   const confirmRow = document.getElementById("oi-confirm-row");
   document.getElementById("oi-confirm").checked = false;
   _oiChecks = {};
+  _oiRenderOrder();
   box.innerHTML = "";
   confirmRow.style.display = "none";
   const studies = _oiSelected();
@@ -161,31 +303,45 @@ async function oiSend() {
   if (!ae) return;
   _oiSetBusy(true);
   try {
-    const d = await _oiJson(`/api/import/${_oiImport.import_id}/send`, {
+    const url = `/api/import/${_oiImport.import_id}/send`;
+    const body = {
       ...ae, studies, order: _oiOrder, confirmed,
       study_uid: document.getElementById("oi-keep-uid").checked ? "keep" : "order",
-    });
-    if (!d.ok) throw new Error(d.error || d.message);
-    for (;;) {
-      await new Promise(r => setTimeout(r, 700));
-      const res = await (await fetch(`/api/jobs/${d.job_id}`)).json();
-      if (!res.ok) throw new Error(res.error);
-      const job = res.job;
-      if (job.state === "running") {
-        _oiStatus(i18n("order_import.sending", { n: job.done, total: job.total }));
-        continue;
-      }
-      if (job.state !== "completed") throw new Error(job.message);
-      _oiStatus(i18n("order_import.sent", { n: job.sent, ae: ae.ae_title }), "ok");
-      // What was not chosen stays, for another order.
-      _oiImport.studies = _oiImport.studies.filter(s => !studies.includes(s.key));
-      if (!job.remaining) _oiImport = null;
-      _oiOrder = null;
-      _oiRenderStudies();
-      _oiRenderOrder();
-      await _oiCheck();
-      break;
+    };
+    let d = await _oiJson(url, body);
+    if (!d.ok && d.missing) {
+      if (!confirm(i18n("order_import.confirm_missing", { n: d.missing }))) return;
+      d = await _oiJson(url, { ...body, accept_incomplete: true });
     }
+    if (!d.ok) throw new Error(d.error || d.message);
+    const job = await _oiFollow(d.job_id, j => _oiStatus(j.phase === "confirm"
+      ? i18n("order_import.confirming")
+      : i18n("order_import.sending", { n: j.done, total: j.total })));
+    const text = [i18n("order_import.sent", { n: job.sent, ae: ae.ae_title })];
+    let level = "ok";
+    if (job.listed === null) {
+      text.push(i18n("order_import.not_listed_unknown"));
+      level = "warn";
+    } else if (job.listed < job.sent) {
+      text.push(i18n("order_import.not_listed", { n: job.listed, total: job.sent }));
+      level = "warn";
+    } else if (job.listed) {
+      text.push(i18n("order_import.listed"));
+    }
+    if (job.late) {
+      text.push(i18n("order_import.late", { n: job.late }));
+      level = "warn";
+    }
+    _oiStatus(text.join(" "), level);
+    // What was not chosen stays, for another order.
+    _oiImport.studies = _oiImport.studies.filter(s => !studies.includes(s.key));
+    if (!job.remaining) _oiImport = null;
+    _oiOrder = null;
+    _oiFound = [];
+    _oiFindStatus("");
+    _oiRenderFound();
+    _oiRenderStudies();
+    await _oiCheck();
   } catch (e) {
     _oiStatus(String(e.message || e), "err");
   } finally {

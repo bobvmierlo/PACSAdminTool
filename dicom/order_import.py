@@ -1,4 +1,8 @@
-"""Attach studies from outside (a CD, another hospital) to a worklist order.
+"""Attach studies from outside to a worklist order.
+
+They come from a CD, or are in the PACS already without an order ("missing
+RIS"). In that case the result goes back as a new study and the original stays
+where it is, for the PACS to clean up.
 
 The images get the patient, accession number and, normally, the Study
 Instance UID of the order. What was in the file before is kept in the
@@ -232,6 +236,14 @@ def uid_mapping(rows: list[dict], study_uid: str) -> dict[str, str]:
     for r in rows:
         mapping[r["StudyInstanceUID"]] = study_uid
     return mapping
+
+
+def study_uid_for(order: dict, rows: list[dict]) -> str:
+    """The order's Study Instance UID, or a fixed one derived from the order."""
+    if order.get("StudyInstanceUID"):
+        return order["StudyInstanceUID"]
+    number = order.get("Accession") or order.get("RequestedProcedureID")
+    return derive_uid(number or rows[0]["StudyInstanceUID"], f"order\0{order['PatientID']}")
 
 
 def convert_file(source: str, target: str, order: dict, uid_map, modified_by: str) -> None:

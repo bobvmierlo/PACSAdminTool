@@ -439,6 +439,9 @@ def dicom_find():
             "Accession":   _safe_str(getattr(r, "AccessionNumber",     "")),
             "Description": _safe_str(getattr(r, "StudyDescription",    "")),
             "StudyUID":    _safe_str(getattr(r, "StudyInstanceUID",    "")),
+            "PatientBirthDate": _safe_str(getattr(r, "PatientBirthDate", "")),
+            "Institution": _safe_str(getattr(r, "InstitutionName",     "")),
+            "Instances":   _safe_str(getattr(r, "NumberOfStudyRelatedInstances", "")),
             "tags":        _dataset_to_tag_list(r),
         } for r in results]
 

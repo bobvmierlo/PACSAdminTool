@@ -436,10 +436,10 @@ class _Sink:
     every file is deleted right after it: a study can be many gigabytes.
     """
 
-    def __init__(self, study_uid: str, inventory: dict):
+    def __init__(self, study_uid: str, inventory: dict, directory: str = ""):
         self.study_uid = study_uid
         self.inventory = inventory
-        self.dir = tempfile.mkdtemp(prefix="pacs_diagnose_")
+        self.dir = directory or tempfile.mkdtemp(prefix="pacs_diagnose_")
         self.objects: dict[str, dict] = {}
         self.duplicates: Counter = Counter()
         self.local_errors: list[str] = []

@@ -188,7 +188,7 @@
     /* Badge colours for dashboard AE status */
     .badge-ok  { display:inline-block; padding:2px 8px; border-radius:10px; font-size:11px; font-weight:600; background:#dcfce7; color:#15803d; }
     .badge-err { display:inline-block; padding:2px 8px; border-radius:10px; font-size:11px; font-weight:600; background:#fee2e2; color:#dc2626; }
-    input[type="checkbox"] { width:auto; flex:none; }
+    input[type="checkbox"], input[type="radio"] { width:auto; flex:none; }
     #ct-steps td, #audit-changes td { white-space:normal; max-width:none; overflow-wrap:anywhere; }
     #ct-steps td:nth-child(-n+2) { overflow-wrap:normal; white-space:nowrap; }
     .badge-warn { display:inline-block; padding:2px 8px; border-radius:10px; font-size:11px; font-weight:600; background:#fef3c7; color:#b45309; }
@@ -1222,6 +1222,42 @@
   <div id="tab-order_import" class="tab-panel">
     <div class="card">
       <h3 data-i18n="order_import.step_files">1. Images from outside</h3>
+      <div class="btn-row" style="gap:18px; font-size:13px; margin-bottom:10px">
+        <label style="cursor:pointer"><input type="radio" name="oi-source" value="pacs" checked onchange="oiSource()"> <span data-i18n="order_import.source_pacs">Already in the PACS</span></label>
+        <label style="cursor:pointer"><input type="radio" name="oi-source" value="files" onchange="oiSource()"> <span data-i18n="order_import.source_files">From a CD or folder</span></label>
+      </div>
+      <div id="oi-from-pacs">
+        <p style="font-size:12px; color:#888; margin:0 0 10px" data-i18n="order_import.intro_pacs">Find the study that is in the PACS without an order. It is retrieved, attached to the order and sent back as a new study; the original stays in the PACS.</p>
+        <div id="ae-oisrc"></div>
+        <div class="field-grid" style="margin-top:10px" onkeydown="if(event.key==='Enter')oiFind()">
+          <div class="field"><label data-i18n="cfind.patient_id">Patient ID</label><input id="oi-find-pid"></div>
+          <div class="field"><label data-i18n="cfind.patient_name">Patient Name</label><input id="oi-find-name" placeholder="Jansen*"></div>
+          <div class="field"><label data-i18n="cfind.accession">Accession #</label><input id="oi-find-acc"></div>
+          <div class="field"><label data-i18n="order_import.date_from">Study date from</label><input type="date" id="oi-find-from"></div>
+          <div class="field"><label data-i18n="order_import.date_to">to</label><input type="date" id="oi-find-to"></div>
+          <div class="field"><label data-i18n="cfind.modality">Modality</label><input id="oi-find-mod" list="modality-list"></div>
+        </div>
+        <div class="btn-row" style="margin-top:10px">
+          <button class="btn primary oi-action" onclick="oiFind()" data-i18n="order_import.find">Search</button>
+          <button class="btn oi-action" id="oi-fetch" onclick="oiFetch()" style="display:none" data-i18n="order_import.fetch">Retrieve ticked studies</button>
+          <button class="btn" id="oi-stop" onclick="oiStop()" style="display:none" data-i18n="order_import.stop">Stop</button>
+          <button class="btn oi-action" onclick="oiClear()" data-i18n="common.clear">Clear</button>
+          <span id="oi-find-status" style="font-size:13px"></span>
+        </div>
+        <div class="result-table-wrap" id="oi-found-wrap" style="display:none; margin-top:10px">
+          <table>
+            <thead><tr>
+              <th></th><th data-i18n="dmwl.col_patient_name">Patient Name</th><th data-i18n="dmwl.col_patient_id">Patient ID</th>
+              <th data-i18n="order_import.field_PatientBirthDate">Date of birth</th><th data-i18n="order_import.study_date">Study date</th>
+              <th data-i18n="dmwl.col_modality">Modality</th><th data-i18n="order_import.description">Description</th>
+              <th data-i18n="order_import.institution">Institution</th><th data-i18n="dmwl.col_accession">Accession</th>
+              <th data-i18n="order_import.images">Images</th>
+            </tr></thead>
+            <tbody id="oi-found"></tbody>
+          </table>
+        </div>
+      </div>
+      <div id="oi-from-files" style="display:none">
       <p style="font-size:12px; color:#888; margin:0 0 10px" data-i18n="order_import.intro">Choose the CD or folder with the images of the other hospital.</p>
       <div class="btn-row">
         <input type="file" id="oi-folder" webkitdirectory style="display:none" onchange="oiUpload(this)">
@@ -1230,7 +1266,9 @@
         <button class="btn oi-action" onclick="document.getElementById('oi-files').click()" data-i18n="order_import.add_files">Choose files…</button>
         <button class="btn oi-action" onclick="oiClear()" data-i18n="common.clear">Clear</button>
       </div>
-      <div class="result-table-wrap" id="oi-studies-wrap" style="display:none; margin-top:10px">
+      </div>
+      <h4 id="oi-ready-title" style="display:none; margin:14px 0 6px; font-size:13px" data-i18n="order_import.ready">Ready to attach</h4>
+      <div class="result-table-wrap" id="oi-studies-wrap" style="display:none">
         <table>
           <thead><tr>
             <th></th><th data-i18n="dmwl.col_patient_name">Patient Name</th><th data-i18n="dmwl.col_patient_id">Patient ID</th>
@@ -1257,7 +1295,7 @@
     <div class="card">
       <h3 data-i18n="order_import.step_send">3. Send to</h3>
       <div id="ae-oi"></div>
-      <label style="display:flex; align-items:center; gap:8px; margin-top:10px; font-size:13px; cursor:pointer">
+      <label id="oi-keep-row" style="display:flex; align-items:center; gap:8px; margin-top:10px; font-size:13px; cursor:pointer">
         <input type="checkbox" id="oi-keep-uid">
         <span data-i18n="order_import.keep_uid">Keep the original Study Instance UID (the images become a separate study with the accession number of the order)</span>
       </label>

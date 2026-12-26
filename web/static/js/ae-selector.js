@@ -12,7 +12,7 @@ const AE_SELECTORS = [
   ["ae-cfind", "cfind"], ["ae-diag", "diag"],
   ["ae-diag-target", "diag-target", { calling: false }],
   ["ae-diag-reference", "diag-reference", { calling: false }],
-  ["ae-cstore", "cstore"], ["ae-oi", "oi"], ["ae-dmwl", "dmwl"],
+  ["ae-cstore", "cstore"], ["ae-oisrc", "oisrc"], ["ae-oi", "oi"], ["ae-dmwl", "dmwl"],
   ["ae-commit", "commit"], ["ae-iocm", "iocm"],
 ];
 

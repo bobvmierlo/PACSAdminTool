@@ -542,6 +542,32 @@ paths:
         "200":
           description: import_id and the studies found so far
 
+  /api/import/fetch:
+    post:
+      tags: [DICOM]
+      summary: Retrieve a study from the PACS to attach to a worklist order (background job)
+      description: >
+        Uses C-GET, or C-MOVE when that brings nothing. The finished job has
+        the fields of the upload response, plus received and expected.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/DicomAE"
+                - type: object
+                  required: [study_uid]
+                  properties:
+                    study_uid:
+                      type: string
+                    import_id:
+                      type: string
+                      description: Add to this import instead of a new one
+      responses:
+        "200":
+          description: Started; the response has job_id and import_id
+
   /api/import/{import_id}:
     delete:
       tags: [DICOM]
@@ -609,11 +635,14 @@ paths:
                     confirmed:
                       type: boolean
                       description: Required (true) when the patient does not match
+                    accept_incomplete:
+                      type: boolean
+                      description: Required (true) when images could not be retrieved
       responses:
         "200":
           description: Started; the response has job_id
         "409":
-          description: The patient does not match and this was not confirmed
+          description: The patient does not match, or images are missing, and this was not confirmed
 
   /api/audit/verify:
     post:

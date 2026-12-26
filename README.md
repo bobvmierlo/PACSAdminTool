@@ -19,7 +19,7 @@ Can also be run locally with Python and pip, or deployed as a Docker container.
 | **C-FIND / Q-R** | Patient/Study/Series/Image level C-FIND with query builder; multi-select results with checkboxes; bulk C-MOVE or C-GET retrieve |
 | **Study Diagnosis** | Find out why a study does not transfer or export completely: lists it object by object, retrieves it (C-GET or C-MOVE), requests missing objects one by one, checks every object for damage, and tests which object types the intended receiver accepts; ends in a plain-language conclusion and a downloadable report |
 | **C-STORE** | Send single files or entire folder trees to any Storage SCP; presentation contexts are negotiated from the files, so compressed and video (MPEG-2 / MPEG-4 AVC / HEVC) instances are sent in their own transfer syntax |
-| **Import to Order** | Attach images from outside (a CD, another hospital) to an order from the worklist: patient, accession number and Study UID come from the order, with a warning when the patient does not match; then send to the PACS |
+| **Import to Order** | Attach outside images, already in the PACS without an order or on a CD, to an order from the worklist: patient, accession number and Study UID come from the order, with a warning when the patient does not match; then send to the PACS |
 | **DICOM Receiver** | Embedded DICOM SCP — receive C-STORE and C-ECHO; auto-saves files; inspect tags or delete files per-row; auto-purges files older than 24 h |
 | **DMWL** | Full Modality Worklist query with export to CSV |
 | **Storage Commit** | Send N-ACTION storage commitment requests; receive async N-EVENT-REPORT responses with committed/failed breakdown |
@@ -447,15 +447,22 @@ and retried. The server needs outbound HTTPS access to the webhook.
 
 ### Import to Order
 
-1. Choose a CD or folder; files that are not DICOM images are skipped.
+1. Find the study that is in the PACS without an order (Sectra: "missing RIS")
+   and retrieve it, or choose a CD or folder.
 2. Choose the order from the worklist. The patient in the images is compared
    with the one in the order; a contradiction has to be confirmed and is audited.
 3. Send to the PACS.
 
+Retrieving uses C-GET, or C-MOVE when the PACS does not offer that. The original
+study is never changed or deleted, so cleaning it up is left to the PACS. Because
+of that, an incomplete retrieve has to be confirmed, and after sending the tool
+asks the PACS whether it lists every new image and whether images were added to
+the original in the meantime.
+
 Patient data, accession number and Study Instance UID come from the order; series
 and images get new UIDs that are derived from the old ones, so a second import of
-the same CD gives no duplicates. The previous values are kept in the *Original
-Attributes Sequence*. Optionally all original UIDs are kept. Uploaded files are
+the same images gives no duplicates. The previous values are kept in the *Original
+Attributes Sequence*. Images from a CD can keep all original UIDs. The files are
 deleted after sending, or after 4 hours.
 
 ### C-FIND
