@@ -1,5 +1,29 @@
 # Changelog
 
+## v4.0.0 — 2026-12-26
+
+### Fixed — [#190](https://github.com/bobvmierlo/PACSAdminTool/pull/190)
+
+- C-FIND, C-MOVE, C-GET and C-STORE could report success while the PACS actually returned a failure.
+- An HL7 message that was refused by the receiver (negative acknowledgement) was counted as sent.
+- Private and extra tags in queries were not always read correctly.
+- DICOMize ignored the TLS settings when sending.
+- HL7 templates you made yourself could be lost during an update.
+
+### New — [#190](https://github.com/bobvmierlo/PACSAdminTool/pull/190)
+
+- **Import to Order** — find a study that is in the PACS without an order (in Sectra: "missing RIS"), retrieve it, link it to a worklist order and send it back as a new study. The original study is never changed. It also works with a study from a CD or folder. A patient mismatch or an incomplete retrieve must be confirmed first, and afterwards the PACS is asked whether it lists every image. Retrieving with C-MOVE requires the PACS to know this tool as a destination.
+- **Monitoring** — regularly checks your AE presets with C-ECHO and watches for relay problems, and can send alerts through a webhook (for example Teams or Slack). It is off by default, alerts contain no patient data, and the server needs outbound HTTPS to send them.
+- **Connection test** — fully tests one node, explains the result in plain language and saves a report you can share with the vendor.
+- **Call as** — act as a different AE title when querying, retrieving or sending.
+- **Saved HL7 messages** — HL7 messages now have fill-in fields, get a new control ID on every send, can be previewed, and can be saved together with their destination.
+- **Check after de-identification** — the de-identified result is searched for the original name, numbers and UIDs. Matches in text are masked, and a file that still contains them is held back (in a relay pipeline it is put in quarantine).
+
+### Improved — [#190](https://github.com/bobvmierlo/PACSAdminTool/pull/190)
+
+- **Tamper-evident audit log** — audit records are now chained together, so a check reveals any record that was edited, inserted or removed. Include the new `audit_chain.json` file from your data folder in your backups; without it the audit log cannot be checked.
+- **Clearer settings history** — changed settings are now recorded in the audit log with their old and new value, with secrets masked.
+
 ## v3.9.0 — 2026-12-22
 
 ### Improved — [#185](https://github.com/bobvmierlo/PACSAdminTool/pull/185)
