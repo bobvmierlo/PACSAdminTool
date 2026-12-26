@@ -118,6 +118,28 @@ class TestChain:
         log.write("c")
         assert log.check()["intact"]
 
+    def test_two_processes_write_one_chain(self, log):
+        """The command line tool logs while the server is running."""
+        import subprocess
+        code = """if True:
+            import sys
+            from web.audit_chain import AuditChain
+            chain = AuditChain(sys.argv[1], sys.argv[2])
+            for i in range(40):
+                with chain.exclusive():
+                    line = chain.seal({"event": sys.argv[3], "n": i})
+                    with open(sys.argv[2] + "/audit.log", "a") as fh:
+                        fh.write(line + "\\n")
+                    chain.commit(line)
+        """
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        procs = [subprocess.Popen([sys.executable, "-c", code, log.state, str(log.dir), name],
+                                  cwd=root) for name in "ab"]
+        assert [p.wait(30) for p in procs] == [0, 0]
+        with log.chain.exclusive():
+            res = log.check()
+        assert res["intact"] and res["records"] == 80
+
     def test_long_records(self, log):
         log.write("x" * 200_000)
         log.write("y" * 200_000, commit=False)
@@ -137,6 +159,10 @@ class TestChanges:
             "local_ae.port": (104, 105), "remote_aes[PACS].host": ("a", "b"),
             "remote_aes[Old]": ({"name": "Old", "host": "x"}, None),
             "remote_aes[New]": (None, {"name": "New", "host": "y"})}
+
+    def test_only_the_address_of_a_webhook_is_secret(self):
+        got = changes({"webhook_format": "auto"}, {"webhook_format": "text"})
+        assert got == [{"key": "webhook_format", "old": "auto", "new": "text"}]
 
     def test_secrets_are_masked(self):
         old = {"dicomweb_presets": [{"name": "A", "auth_type": "bearer", "username": "tok1"}],

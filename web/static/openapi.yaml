@@ -473,6 +473,166 @@ paths:
         "400":
           $ref: "#/components/responses/BadRequest"
 
+  /api/dicom/conntest:
+    post:
+      tags: [DICOM]
+      summary: Test the whole connection with one node (background job)
+      description: Poll /api/jobs/{job_id}; "steps" grows while the test runs.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DicomAE"
+      responses:
+        "200":
+          description: Started; the response has job_id and all_steps
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/monitor/status:
+    get:
+      tags: [DICOM]
+      summary: State and recent history of the monitored nodes
+      responses:
+        "200":
+          description: Monitoring status
+
+  /api/monitor/test:
+    post:
+      tags: [DICOM]
+      summary: Send a test message to the monitoring webhook (admin)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                webhook_url:
+                  type: string
+                webhook_format:
+                  type: string
+                  enum: [auto, teams, text]
+      responses:
+        "200":
+          description: ok is false, with an error, when delivery failed
+
+  /api/import:
+    post:
+      tags: [DICOM]
+      summary: Upload images to attach to a worklist order
+      description: >
+        Can be called several times; pass the import_id of the first response
+        with the next calls. Files that are not DICOM images are skipped.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                import_id:
+                  type: string
+                "files[]":
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+      responses:
+        "200":
+          description: import_id and the studies found so far
+
+  /api/import/{import_id}:
+    delete:
+      tags: [DICOM]
+      summary: Cancel an import and delete its files
+      parameters:
+        - {in: path, name: import_id, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Deleted
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/import/{import_id}/check:
+    post:
+      tags: [DICOM]
+      summary: Compare the patient in the chosen studies with the order
+      parameters:
+        - {in: path, name: import_id, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [studies, order]
+              properties:
+                studies:
+                  type: array
+                  items:
+                    type: string
+                  description: Keys of the studies, from the upload response
+                order:
+                  type: object
+                  description: A result row of /api/dicom/dmwl
+      responses:
+        "200":
+          description: Comparison per study, and mismatch
+
+  /api/import/{import_id}/send:
+    post:
+      tags: [DICOM]
+      summary: Attach the chosen studies to the order and C-STORE them (background job)
+      parameters:
+        - {in: path, name: import_id, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/DicomAE"
+                - type: object
+                  required: [studies, order]
+                  properties:
+                    studies:
+                      type: array
+                      items:
+                        type: string
+                    order:
+                      type: object
+                    study_uid:
+                      type: string
+                      enum: [order, keep]
+                      default: order
+                    confirmed:
+                      type: boolean
+                      description: Required (true) when the patient does not match
+      responses:
+        "200":
+          description: Started; the response has job_id
+        "409":
+          description: The patient does not match and this was not confirmed
+
+  /api/audit/verify:
+    post:
+      tags: [Logs]
+      summary: Check the audit log for edited, inserted or removed records (admin)
+      responses:
+        "200":
+          description: intact, the number of records and the problems found
+
+  /api/audit/changes:
+    get:
+      tags: [Logs]
+      summary: Latest settings changes with old and new values (admin)
+      parameters:
+        - {in: query, name: limit, schema: {type: integer, default: 100, maximum: 1000}}
+      responses:
+        "200":
+          description: List of audit records
+
   /api/dicom/echo/batch:
     post:
       tags: [DICOM]
@@ -1190,8 +1350,58 @@ paths:
                       type: string
                     filename:
                       type: string
+                    custom:
+                      type: boolean
+                      description: Saved by a user, so it can be deleted
+                    host:
+                      type: string
+                    port:
+                      type: integer
+                      nullable: true
+
+  /api/hl7/templates/save:
+    post:
+      tags: [HL7]
+      summary: Save a message, with or without fill-in fields, for later use
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, body]
+              properties:
+                name:
+                  type: string
+                body:
+                  type: string
+                description:
+                  type: string
+                host:
+                  type: string
+                port:
+                  type: integer
+      responses:
+        "200":
+          description: Saved; the response has the filename
+        "400":
+          $ref: "#/components/responses/BadRequest"
 
   /api/hl7/templates/{filename}:
+    delete:
+      tags: [HL7]
+      summary: Delete a saved message
+      parameters:
+        - in: path
+          name: filename
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Deleted
+        "404":
+          $ref: "#/components/responses/NotFound"
     get:
       tags: [HL7]
       summary: Return the full body of a specific HL7 template
@@ -1239,6 +1449,22 @@ paths:
                 message:
                   type: string
                   description: HL7 v2 message (CR or LF segment separators accepted)
+                values:
+                  type: object
+                  additionalProperties:
+                    type: string
+                  description: >
+                    Values for fill-in fields such as {accession} or {pid}. {ts} and
+                    {msgid} are automatic. A field without a value gives a 400 with
+                    the names in "missing".
+                new_control_id:
+                  type: boolean
+                  default: false
+                  description: Put a new, unique message control ID in MSH-10
+                preview:
+                  type: boolean
+                  default: false
+                  description: Return the finished message without sending it
                 debug:
                   type: boolean
                   default: false
@@ -1377,6 +1603,10 @@ components:
           type: integer
           minimum: 1
           maximum: 65535
+        calling_ae:
+          type: string
+          maxLength: 16
+          description: AE title to identify as; the local AE title when left out
 
     StudyResult:
       type: object

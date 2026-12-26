@@ -176,3 +176,68 @@ class TestExtraTags:
     def test_unknown_tag_is_explained(self, raw):
         with pytest.raises(ValueError, match="Unknown extra tag"):
             self._add(raw)
+
+
+class TestConnectionTest:
+    @staticmethod
+    def _run(port, **kw):
+        from dicom.conntest import ConnectionTest
+        steps = ConnectionTest("ME", {"ae_title": "PACS", "host": "127.0.0.1", "port": port},
+                               **kw).run()
+        return {s["id"]: s for s in steps}
+
+    @staticmethod
+    def _codes(steps):
+        return {k: (s["status"], s["code"]) for k, s in steps.items()}
+
+    def test_everything_works(self, scp):
+        asked = []
+
+        def find(event):
+            asked.append(event.identifier)
+            yield 0x0000, None
+
+        def move(event):
+            assert event.move_destination.strip() == "ME"
+            yield "127.0.0.1", 1
+            yield 0
+
+        def get(event):
+            yield 0
+
+        port = scp([Verification, FIND, StudyRootQueryRetrieveInformationModelGet,
+                    StudyRootQueryRetrieveInformationModelMove, ModalityWorklistInformationFind],
+                   [(evt.EVT_C_FIND, find), (evt.EVT_C_MOVE, move), (evt.EVT_C_GET, get)])
+        steps = self._run(port, receiver={"running": True, "ae_title": "ME", "port": 104})
+        assert self._codes(steps) == {
+            "network": ("ok", "ok"), "echo": ("ok", "ok"), "find": ("ok", "ok"),
+            "get": ("ok", "ok"), "move": ("ok", "destination_accepted"),
+            "receiver": ("ok", "ok"), "services": ("info", "list")}
+        assert "PYNETDICOM" in steps["echo"]["detail"]
+        assert steps["services"]["accepted"] == ["Modality Worklist"]
+        assert set(asked[0].dir()) == {"QueryRetrieveLevel", "StudyInstanceUID"}
+
+    def test_unknown_destination_and_missing_services(self, scp):
+        def move(event):
+            yield None, None
+        steps = self._run(scp([Verification, StudyRootQueryRetrieveInformationModelMove],
+                              [(evt.EVT_C_MOVE, move)]))
+        codes = self._codes(steps)
+        assert codes["move"] == ("error", "destination_unknown")
+        assert codes["find"] == ("error", "not_offered")
+        assert codes["get"] == ("info", "not_offered")
+        assert codes["receiver"] == ("warn", "stopped")
+
+    def test_unknown_calling_ae_stops_early(self, scp):
+        codes = self._codes(self._run(scp([Verification], calling="CT1")))
+        assert codes["echo"] == ("error", "calling_unknown")
+        assert codes["find"] == codes["move"] == ("skipped", "skipped")
+
+    def test_can_call_as_another_ae(self, scp):
+        codes = self._codes(self._run(scp([Verification], calling="CT1"), calling_ae="CT1"))
+        assert codes["echo"] == ("ok", "ok")
+
+    def test_port_closed(self):
+        codes = self._codes(self._run(1))
+        assert codes["network"] == ("error", "refused")
+        assert codes["echo"] == ("skipped", "skipped")

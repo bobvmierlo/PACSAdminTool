@@ -644,6 +644,9 @@ def dicom_dmwl():
         ds.RequestedProcedureID          = ""
         ds.RequestedProcedureDescription = ""
         ds.StudyInstanceUID              = ""
+        ds.PatientBirthDate              = ""
+        ds.PatientSex                    = ""
+        ds.ReferringPhysicianName        = ""
 
         sps = Dataset()
         sps.Modality                          = d.get("modality",    "").strip()
@@ -680,6 +683,9 @@ def dicom_dmwl():
                 "ScheduledDate":      _safe_str(getattr(sps_item, "ScheduledProcedureStepStartDate", "") if sps_item else ""),
                 "StationAET":         _safe_str(getattr(sps_item, "ScheduledStationAETitle","") if sps_item else ""),
                 "Procedure":          _safe_str(getattr(r, "RequestedProcedureDescription", "")),
+                "ReferringPhysicianName": _safe_str(getattr(r, "ReferringPhysicianName", "")),
+                "StepID":             _safe_str(getattr(sps_item, "ScheduledProcedureStepID", "") if sps_item else ""),
+                "StepDescription":    _safe_str(getattr(sps_item, "ScheduledProcedureStepDescription", "") if sps_item else ""),
                 "tags":               _dataset_to_tag_list(r),
             })
         _audit("dicom.dmwl", ip=_req_ip(), user=_req_user(),

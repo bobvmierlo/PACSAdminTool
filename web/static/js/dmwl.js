@@ -24,7 +24,6 @@ async function doDMWL() {
       modality:     document.getElementById("dmwl-mod").value,
       accession:    document.getElementById("dmwl-acc").value,
       station_aet:  document.getElementById("dmwl-aet").value,
-      calling_aet:  document.getElementById("dmwl-calling-aet").value,
     }),
   });
   const data = await res.json();

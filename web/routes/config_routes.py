@@ -30,6 +30,7 @@ _CONFIG_SCHEMA = {
     "language":          str,
     "audit_retention_days": int,
     "dicom_tls":         dict,
+    "monitoring":        dict,
 }
 
 _LOG_LEVELS   = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
@@ -37,7 +38,7 @@ _MAX_ALLOWLIST = 256
 _MAX_AE_TITLE = 16
 
 # Keys in _CONFIG_SCHEMA that only admins may write
-_ADMIN_WRITE_KEYS = frozenset({"local_ae", "remote_aes", "dicomweb_presets", "hl7", "hl7_servers", "web", "dicom_tls", "audit_retention_days"})
+_ADMIN_WRITE_KEYS = frozenset({"local_ae", "remote_aes", "dicomweb_presets", "hl7", "hl7_servers", "web", "dicom_tls", "audit_retention_days", "monitoring"})
 _MAX_HOST_LEN = 253
 
 
@@ -161,6 +162,11 @@ def _validate_config_payload(data: dict) -> str | None:
                 return "web.session_timeout_minutes must be an integer between 1 and 720."
         if "behind_https_proxy" in web and not isinstance(web["behind_https_proxy"], bool):
             return "web.behind_https_proxy must be a boolean."
+    if "monitoring" in data:
+        from web.monitor import validate
+        err = validate(data["monitoring"])
+        if err:
+            return err
     if "dicom_tls" in data:
         tls = data["dicom_tls"]
         if "enabled" in tls and not isinstance(tls["enabled"], bool):
@@ -174,7 +180,11 @@ def _validate_config_payload(data: dict) -> str | None:
 @bp.route("/api/config", methods=["GET"])
 def get_config():
     """Return the current config as JSON."""
-    return jsonify(ctx.config)
+    config = ctx.config
+    if not is_admin() and (config.get("monitoring") or {}).get("webhook_url"):
+        # Whoever knows this address can post messages in the channel.
+        config = {**config, "monitoring": {**config["monitoring"], "webhook_url": ""}}
+    return jsonify(config)
 
 
 @bp.route("/api/config", methods=["POST"])

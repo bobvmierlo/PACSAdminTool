@@ -1,0 +1,308 @@
+"""Import images from outside and attach them to a worklist order."""
+
+import logging
+import os
+import secrets
+import shutil
+import threading
+import time
+
+from flask import Blueprint, jsonify, request
+
+import config.manager
+from dicom import order_import as oi
+from web.audit import log as _audit
+from web.auth import require_login
+from web.helpers import (
+    _bad_request,
+    _calling_ae,
+    _client_room,
+    _dicom_tls,
+    _local_ae,
+    _log,
+    _req_ip,
+    _req_user,
+    _require_dicom_fields,
+    _upload_path,
+)
+from web.jobs import create_job, update_job
+
+logger = logging.getLogger(__name__)
+bp = Blueprint("order_import", __name__)
+
+MAX_IDLE = 4 * 3600          # seconds before a forgotten import is deleted
+BATCH = 100                  # images per association
+
+_ORDER_KEYS = ("PatientName", "PatientID", "PatientBirthDate", "PatientSex", "Accession",
+               "StudyInstanceUID", "RequestedProcedureID", "Procedure", "StepID",
+               "StepDescription", "ReferringPhysicianName")
+
+_lock = threading.Lock()
+_imports: dict[str, dict] = {}
+_cleaner: threading.Timer | None = None
+
+
+def _staging() -> str:
+    return os.path.join(config.manager.APP_DIR, "import_staging")
+
+
+def delete_leftovers() -> None:
+    """Delete images that a previous run of the program left behind."""
+    with _lock:
+        active = {imp["dir"] for imp in _imports.values()}
+    try:
+        entries = list(os.scandir(_staging()))
+    except OSError:
+        return
+    for entry in entries:
+        try:
+            if entry.path not in active and entry.stat().st_mtime < time.time() - MAX_IDLE:
+                shutil.rmtree(entry.path, ignore_errors=True)
+        except OSError:
+            continue
+
+
+def _discard(import_id: str) -> None:
+    with _lock:
+        imp = _imports.pop(import_id, None)
+    if imp:
+        shutil.rmtree(imp["dir"], ignore_errors=True)
+
+
+def _clean_up() -> None:
+    """Delete forgotten imports; runs as long as there are any."""
+    global _cleaner
+    delete_leftovers()
+    cutoff = time.time() - MAX_IDLE
+    with _lock:
+        old = [k for k, v in _imports.items() if v["used"] < cutoff and not v["busy"]]
+    for import_id in old:
+        _discard(import_id)
+    with _lock:
+        _cleaner = None
+        if _imports:
+            _schedule_locked()
+
+
+def _schedule_locked() -> None:
+    global _cleaner
+    if _cleaner is None:
+        _cleaner = threading.Timer(600, _clean_up)
+        _cleaner.daemon = True
+        _cleaner.start()
+
+
+def _open(import_id: str) -> dict | None:
+    """The import, if it belongs to this user."""
+    with _lock:
+        imp = _imports.get(import_id)
+        if imp is None or imp["user"] != _req_user():
+            return None
+        imp["used"] = time.time()
+        return imp
+
+
+def _gone():
+    return jsonify({"ok": False, "error": "This import no longer exists. "
+                                          "Choose the files again."}), 404
+
+
+def _summary(import_id: str, imp: dict) -> dict:
+    return {"ok": True, "import_id": import_id, "images": len(imp["rows"]),
+            "skipped": imp["skipped"], "studies": oi.group_studies(imp["rows"])}
+
+
+@bp.route("/api/import", methods=["POST"])
+@require_login
+def import_upload():
+    """Upload files (form field files[]), in as many calls as needed.
+
+    The first call returns an import_id to pass along with the next ones.
+    Files that are not DICOM images (viewers, DICOMDIR) are skipped.
+    """
+    files = request.files.getlist("files[]")
+    if not files:
+        return _bad_request("No files uploaded.")
+    import_id = request.form.get("import_id", "")
+    if import_id:
+        imp = _open(import_id)
+        if imp is None:
+            return _gone()
+        if imp["busy"]:
+            return jsonify({"ok": False, "error": "This import is being sent."}), 409
+    else:
+        import_id = secrets.token_urlsafe(16)
+        with _lock:
+            folder = os.path.join(_staging(), import_id)
+            os.makedirs(folder, mode=0o700, exist_ok=True)
+            imp = _imports[import_id] = {
+                "dir": folder, "user": _req_user(), "used": time.time(), "busy": False,
+                "rows": [], "skipped": 0, "count": 0, "lock": threading.Lock()}
+            _schedule_locked()
+    with imp["lock"]:
+        known = {r["SOPInstanceUID"] for r in imp["rows"]}
+        for f in files:
+            path = _upload_path(os.path.join(imp["dir"], "in"), f.filename, imp["count"], "file")
+            imp["count"] += 1
+            f.save(path)
+            row = oi.read_summary(path)
+            if row is None or row["SOPInstanceUID"] in known:
+                imp["skipped"] += row is None
+                os.remove(path)
+                continue
+            known.add(row["SOPInstanceUID"])
+            imp["rows"].append({**row, "path": path})
+        return jsonify(_summary(import_id, imp))
+
+
+@bp.route("/api/import/<import_id>", methods=["DELETE"])
+@require_login
+def import_cancel(import_id):
+    imp = _open(import_id)
+    if imp is None:
+        return _gone()
+    if imp["busy"]:
+        return jsonify({"ok": False, "error": "This import is being sent."}), 409
+    _discard(import_id)
+    return jsonify({"ok": True})
+
+
+def _selection(imp: dict, body: dict):
+    """(rows, order, comparisons, error) for the chosen studies and order."""
+    order = body.get("order")
+    if not isinstance(order, dict):
+        return None, None, None, "Choose an order first."
+    order = {k: str(order.get(k) or "").strip() for k in _ORDER_KEYS}
+    if not order["PatientID"] or not order["PatientName"]:
+        return None, None, None, "The order has no patient ID or name."
+    keys = body.get("studies")
+    studies = [s for s in oi.group_studies(imp["rows"])
+               if isinstance(keys, list) and s["key"] in keys]
+    if not studies:
+        return None, None, None, "Choose at least one study."
+    chosen = {s["key"] for s in studies}
+    rows = [r for r in imp["rows"] if r["study_key"] in chosen]
+    comparisons = []
+    for s in studies:
+        fields = oi.compare(s, order)
+        comparisons.append({"key": s["key"], "fields": fields, "mismatch": oi.mismatch(fields)})
+    return rows, order, comparisons, None
+
+
+@bp.route("/api/import/<import_id>/check", methods=["POST"])
+@require_login
+def import_check(import_id):
+    """Compare the patient in the chosen studies with the one in the order."""
+    imp = _open(import_id)
+    if imp is None:
+        return _gone()
+    _rows, _order, comparisons, error = _selection(imp, request.get_json(silent=True) or {})
+    if error:
+        return _bad_request(error)
+    return jsonify({"ok": True, "comparisons": comparisons,
+                    "mismatch": any(c["mismatch"] for c in comparisons)})
+
+
+@bp.route("/api/import/<import_id>/send", methods=["POST"])
+@require_login
+def import_send(import_id):
+    """Attach the chosen studies to the order and send them; returns a job id.
+
+    study_uid: "order" (default) puts everything in the study of the order,
+    "keep" leaves the UIDs as they are. A patient that does not match needs
+    "confirmed": true.
+    """
+    imp = _open(import_id)
+    if imp is None:
+        return _gone()
+    body = request.get_json(silent=True)
+    err = _require_dicom_fields(body)
+    if err:
+        return err
+    rows, order, comparisons, error = _selection(imp, body)
+    if error:
+        return _bad_request(error)
+    mode = body.get("study_uid", "order")
+    if mode not in ("order", "keep"):
+        return _bad_request("'study_uid' must be 'order' or 'keep'.")
+    if mode == "order" and not order["StudyInstanceUID"]:
+        return _bad_request("The order has no Study Instance UID; keep the original one.")
+    mismatched = any(c["mismatch"] for c in comparisons)
+    if mismatched and body.get("confirmed") is not True:
+        return jsonify({"ok": False, "mismatch": True, "comparisons": comparisons,
+                        "error": "The patient in the files does not match the order."}), 409
+    with _lock:
+        if imp["busy"]:
+            return jsonify({"ok": False, "error": "This import is already being sent."}), 409
+        imp["busy"] = True
+
+    server = {"ae_title": str(body["ae_title"]).strip(), "host": str(body["host"]).strip(),
+              "port": int(body["port"])}
+    calling, tls, modified_by = _calling_ae(body), _dicom_tls(), _local_ae()
+    ip, user, to = _req_ip(), _req_user(), _client_room()
+    job_id = create_job("import")
+    update_job(job_id, total=len(rows), done=0)
+    uid_map = oi.uid_mapping(rows, order["StudyInstanceUID"]) if mode == "order" else None
+
+    def run():
+        from dicom.operations import c_store
+        out = os.path.join(imp["dir"], "out")
+        errors: list[str] = []
+        sent = 0
+        ok = False
+        try:
+            for start in range(0, len(rows), BATCH):
+                paths = []
+                for i, r in enumerate(rows[start:start + BATCH]):
+                    target = os.path.join(out, f"{start + i:06d}.dcm")
+                    try:
+                        oi.convert_file(r["path"], target, order, uid_map, modified_by)
+                        paths.append(target)
+                    except Exception as exc:
+                        errors.append(f"{os.path.basename(r['path'])}: {exc}")
+                results: dict[str, bool] = {}
+                if paths:
+                    good, msg = c_store(
+                        calling, server["host"], server["port"], server["ae_title"], paths,
+                        tls=tls, file_result=lambda p, k, d: results.__setitem__(p, k))
+                    if not good:
+                        errors.append(msg)
+                    sent += sum(results.values())
+                shutil.rmtree(out, ignore_errors=True)
+                update_job(job_id, done=start + len(rows[start:start + BATCH]), sent=sent)
+                if paths and not results:
+                    break                    # no connection: the rest will fail too
+            ok = sent == len(rows)
+            message = f"Sent {sent} of {len(rows)} image(s)."
+            if not ok and errors:
+                message += " " + errors[0]
+        except Exception as exc:
+            logger.exception("Import failed")
+            errors.append(str(exc))
+            message = f"Sent {sent} of {len(rows)} image(s). {exc}"
+        finally:
+            imp["busy"] = False
+            imp["used"] = time.time()
+        _audit("dicom.import", ip=ip, user=user, detail={
+            **server, "calling_ae": calling, "images": len(rows), "sent": sent,
+            "patient_id": order["PatientID"], "accession": order["Accession"],
+            "study_uid": order["StudyInstanceUID"] if mode == "order" else "kept",
+            "original_patient_ids": sorted({r["PatientID"] for r in rows}),
+            "original_study_uids": sorted({r["StudyInstanceUID"] for r in rows}),
+            "mismatch_confirmed": mismatched},
+            result="ok" if ok else "error", error=None if ok else message)
+        _log("import", message, "ok" if ok else "err", to=to)
+        if ok:
+            # Studies that were not chosen can still go to another order.
+            sent_paths = {r["path"] for r in rows}
+            with imp["lock"]:
+                imp["rows"] = [r for r in imp["rows"] if r["path"] not in sent_paths]
+                for path in sent_paths:
+                    shutil.rmtree(os.path.dirname(path), ignore_errors=True)
+            if not imp["rows"]:
+                _discard(import_id)
+        update_job(job_id, state="completed" if ok else "error", message=message, sent=sent,
+                   errors=errors[:20], remaining=len(imp["rows"]))
+
+    threading.Thread(target=run, daemon=True, name="order-import").start()
+    return jsonify({"ok": True, "job_id": job_id, "images": len(rows)})

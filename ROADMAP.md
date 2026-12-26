@@ -33,9 +33,10 @@ below are the remaining ideas, roughly in order of value.
 2. ~~**DICOM TLS for SCU/SCP associations.**~~ ✅ Done — global `dicom_tls`
    config (enabled / cert / key / CA paths, Settings → DICOM TLS card) applied
    to every SCU association and the Storage SCP listener.
-3. **Scheduled connectivity monitoring.** Optional background C-ECHO of all AE
-   presets every N minutes with a short history, so the Dashboard can show
-   uptime/latency trends and flapping links.
+3. ~~**Scheduled connectivity monitoring.**~~ ✅ Done — optional background
+   C-ECHO of the system AE presets with history on the Dashboard, an alert after
+   several misses in a row through a webhook (Teams, Slack, …), and alerts for
+   the anonymisation relay.
 4. ~~**CSV export for C-FIND results**~~ ✅ Done — Export CSV button on the
    C-FIND results table (was already implemented; roadmap entry was stale).
 5. ~~**Persisted HL7 message history + configurable ACK.**~~ ✅ Done — the last

@@ -323,6 +323,8 @@ async function doHL7Send() {
   if (port === null) { toast(i18n("common.invalid_port", {port: portStr}), "err"); return; }
   const msg  = document.getElementById("hl7-message").value.trim();
   if (!msg) { toast(i18n("hl7.no_message"), "warn"); return; }
+  const values = hl7Values();
+  if (!values) return;
   appendLog("log-hl7-send", now(), `Sending to ${host}:${port}`);
 
   const res  = await fetch("/api/hl7/send", {
@@ -332,12 +334,14 @@ async function doHL7Send() {
       host,
       port: parseInt(port),
       message: msg,
+      values,
+      new_control_id: document.getElementById("hl7-new-id").checked,
       debug: document.getElementById("hl7-send-debug").checked,
     }),
   });
   const data = await res.json();
   appendLog("log-hl7-send", now(),
-    data.ok ? `ACK: ${data.response.substring(0,200)}` : `FAILED: ${data.response}`,
+    data.ok ? `ACK: ${data.response.substring(0,200)}` : `FAILED: ${data.error || data.response || data.message}`,
     data.ok ? "ok" : "err");
 
   // Persist to outbound history
@@ -345,7 +349,7 @@ async function doHL7Send() {
     ts:       new Date().toISOString(),
     host,
     port,
-    message:  msg,
+    message:  (data.message && data.ack ? data.message.replace(/\r/g, "\n") : msg),
     ok:       data.ok,
     response: data.response || "",
   });

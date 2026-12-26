@@ -88,6 +88,7 @@ async function loadConfig() {
 
   renderPresetTable();
   renderSysDWPresetsTable();
+  renderMonitorSettings();
   refreshAllPresetDropdowns();
   dwRefreshPresets();
 }
@@ -102,6 +103,8 @@ function renderPresetTable() {
       `<td style="white-space:nowrap">` +
       `<button class="btn" style="padding:2px 8px; font-size:11px; margin-right:4px"
           onclick="testPreset(${i}, this)">Test</button>` +
+      `<button class="btn" style="padding:2px 8px; font-size:11px; margin-right:4px"
+          onclick="openConnTest(appConfig.remote_aes[${i}])">${escapeHtml(i18n("conntest.button"))}</button>` +
       `<button class="btn danger" style="padding:2px 8px; font-size:11px"
           onclick="deletePreset(${i})">Delete</button>` +
       `<span id="preset-test-${i}" style="margin-left:6px; font-size:11px"></span>` +
@@ -405,6 +408,9 @@ async function saveSettings() {
     session_timeout_minutes: sessionTimeout,
     behind_https_proxy: document.getElementById("set-behind-proxy").checked,
   };
+  const monitoring = readMonitorSettings();
+  if (!monitoring) return;
+  appConfig.monitoring = monitoring;
   appConfig.audit_retention_days = auditDays;
   appConfig.dicom_tls = {
     enabled:   document.getElementById("set-dicom-tls-enabled").checked,
@@ -418,6 +424,7 @@ async function saveSettings() {
     web:      appConfig.web,
     dicom_tls: appConfig.dicom_tls,
     audit_retention_days: appConfig.audit_retention_days,
+    monitoring: appConfig.monitoring,
   };
   const res = await fetch("/api/config", {
     method:  "POST",
@@ -498,8 +505,7 @@ async function saveUserPreferences() {
   setTimeout(() => s.textContent = "", 3000);
   // Reload translations if language changed
   await loadTranslations();
-  [["ae-cfind","cfind"],["ae-cstore","cstore"],["ae-dmwl","dmwl"],["ae-commit","commit"],["ae-iocm","iocm"]]
-    .forEach(([c, p]) => buildAESelector(c, p));
+  AE_SELECTORS.forEach(args => buildAESelector(...args));
   refreshAllPresetDropdowns();
   dwRefreshPresets();
 }

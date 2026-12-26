@@ -7,7 +7,16 @@
 // Each AE selector is a div that gets filled with a preset dropdown
 // and manual AE title / host / port fields.
 // `containerId` is the div to inject into; `prefix` is a unique ID prefix.
-function buildAESelector(containerId, prefix) {
+// Selectors for a node that somebody else connects to have no calling AE title.
+const AE_SELECTORS = [
+  ["ae-cfind", "cfind"], ["ae-diag", "diag"],
+  ["ae-diag-target", "diag-target", { calling: false }],
+  ["ae-diag-reference", "diag-reference", { calling: false }],
+  ["ae-cstore", "cstore"], ["ae-oi", "oi"], ["ae-dmwl", "dmwl"],
+  ["ae-commit", "commit"], ["ae-iocm", "iocm"],
+];
+
+function buildAESelector(containerId, prefix, { calling = true } = {}) {
   const container = document.getElementById(containerId);
   container.innerHTML = `
     <div class="ae-selector">
@@ -23,6 +32,10 @@ function buildAESelector(containerId, prefix) {
       <div class="field"><label>${i18n("common.ae_title")}</label><input id="${prefix}-ae" value="REMOTE_AE"></div>
       <div class="field"><label>${i18n("common.host")}</label><input id="${prefix}-host" value="127.0.0.1"></div>
       <div class="field" style="max-width:90px"><label>${i18n("common.port")}</label><input id="${prefix}-port" type="number" min="1" max="65535" value="104"></div>
+      ${calling ? `<div class="field"><label title="${escapeHtml(i18n("common.calling_ae_hint"))}">${i18n("common.calling_ae")}</label>
+        <input id="${prefix}-calling-ae" title="${escapeHtml(i18n("common.calling_ae_hint"))}"
+               placeholder="${escapeHtml((appConfig.local_ae || {}).ae_title || "")}"></div>
+      <div class="field" style="flex:0 0 auto; align-self:flex-end"><button class="btn" onclick="openConnTest(getAE('${prefix}'))">${i18n("conntest.button")}</button></div>` : ""}
     </div>`;
 }
 
@@ -59,6 +72,10 @@ function refreshAllPresetDropdowns() {
     }
     sel.value = current;  // restore previous selection if still valid
   });
+  document.querySelectorAll("input[id$='-calling-ae']").forEach(el => {
+    el.placeholder = (appConfig.local_ae || {}).ae_title || "";
+  });
+  renderMonitorNodes();
   cfindRefreshPresetDropdown();
 }
 
@@ -104,10 +121,14 @@ function getAE(prefix) {
     toast(i18n("common.invalid_port", {port: portStr}), "err");
     return null;
   }
-  return {
+  const ae = {
     ae_title: document.getElementById(prefix + "-ae").value.trim(),
     host:     document.getElementById(prefix + "-host").value.trim(),
     port:     port,
   };
+  // Left out when empty: the server then uses the local AE title.
+  const calling = document.getElementById(prefix + "-calling-ae");
+  if (calling && calling.value.trim()) ae.calling_ae = calling.value.trim();
+  return ae;
 }
 

@@ -15,6 +15,7 @@ chain may start anywhere; ``seq`` tells how many older records are gone.
 
 from __future__ import annotations
 
+import contextlib
 import glob
 import hashlib
 import hmac
@@ -25,6 +26,7 @@ import re
 import secrets
 import stat
 import tempfile
+import time
 
 logger = logging.getLogger(__name__)
 
@@ -53,17 +55,59 @@ def _last_line(path: str) -> str:
     return lines[-1].decode("utf-8", "replace") if lines else ""
 
 
+@contextlib.contextmanager
+def _file_lock(path: str):
+    """Exclusive between processes: the command line tool writes records too."""
+    with open(path, "a+b") as fh:
+        if os.name == "nt":
+            import msvcrt
+            fh.seek(0)
+            for attempt in range(100):
+                try:
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    if attempt == 99:
+                        raise
+                    time.sleep(0.05)
+            try:
+                yield
+            finally:
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            yield
+
+
 class AuditChain:
-    """Seals records and checks them again. Callers do the locking."""
+    """Seals records and checks them again.
+
+    seal(), commit() and snapshot() belong inside ``with chain.exclusive():``.
+    Threads of one process need their own lock around that.
+    """
 
     def __init__(self, state_path: str, log_dir: str):
         self._path = state_path
         self._log_dir = log_dir
+        os.makedirs(os.path.dirname(state_path), exist_ok=True)
+        with _file_lock(self._path + ".lock"):
+            self._read()
+            self._catch_up()
+            self._save()          # a new key must be there for the next process
+
+    @contextlib.contextmanager
+    def exclusive(self):
+        with _file_lock(self._path + ".lock"):
+            self._read()
+            yield
+
+    def _read(self) -> None:
         state = self._load()
         self._key = bytes.fromhex(state["key"])
         self.head = state["head"]
         self.seq = state["seq"]
-        self._catch_up()
 
     # ── state ──────────────────────────────────────────────────────────────
     def _load(self) -> dict:

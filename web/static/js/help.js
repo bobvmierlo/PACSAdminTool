@@ -36,6 +36,13 @@ const HELP_SECTIONS = [
     {label: "DICOM PS3.4 §B – Storage Service Class (NEMA)", url: "https://dicom.nema.org/medical/dicom/current/output/html/part04.html#chapter_B"},
   ]],
 
+  ["help.section_order_import", "help.body_order_import",
+  [
+    {label: "DICOM PS3.3 §C.12.1 – SOP Common, incl. Original Attributes (NEMA)", url: "https://dicom.nema.org/medical/dicom/current/output/html/part03.html#sect_C.12.1"},
+  ]],
+
+  ["help.section_monitoring", "help.body_monitoring", []],
+
   ["help.section_dmwl", "help.body_dmwl",
   [
     {label: "DICOM PS3.4 §K – Modality Worklist Management (NEMA)", url: "https://dicom.nema.org/medical/dicom/current/output/html/part04.html#chapter_K"},

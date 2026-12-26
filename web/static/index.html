@@ -188,6 +188,13 @@
     /* Badge colours for dashboard AE status */
     .badge-ok  { display:inline-block; padding:2px 8px; border-radius:10px; font-size:11px; font-weight:600; background:#dcfce7; color:#15803d; }
     .badge-err { display:inline-block; padding:2px 8px; border-radius:10px; font-size:11px; font-weight:600; background:#fee2e2; color:#dc2626; }
+    input[type="checkbox"] { width:auto; flex:none; }
+    #ct-steps td, #audit-changes td { white-space:normal; max-width:none; overflow-wrap:anywhere; }
+    #ct-steps td:nth-child(-n+2) { overflow-wrap:normal; white-space:nowrap; }
+    .badge-warn { display:inline-block; padding:2px 8px; border-radius:10px; font-size:11px; font-weight:600; background:#fef3c7; color:#b45309; }
+    .mon-bars { display:inline-flex; gap:1px; vertical-align:middle; }
+    .mon-bar  { width:4px; height:14px; border-radius:1px; background:#22c55e; }
+    .mon-bar.mon-bad { background:#dc2626; }
     .badge-pending { display:inline-block; padding:2px 8px; border-radius:10px; font-size:11px; background:#f3f4f6; color:#888; }
 
     /* ── Result tables ────────────────────────────────────────────── */
@@ -920,6 +927,7 @@
   <button class="tab-btn" onclick="showTab('cfind')" data-i18n="tabs.cfind">C-FIND / Q-R</button>
   <button class="tab-btn" onclick="showTab('diagnose')" data-i18n="tabs.diagnose">Study Diagnosis</button>
   <button class="tab-btn" onclick="showTab('cstore')" data-i18n="tabs.cstore">C-STORE</button>
+  <button class="tab-btn" onclick="showTab('order_import')" data-i18n="tabs.order_import">Import to Order</button>
   <button class="tab-btn" onclick="showTab('scp')" data-i18n="tabs.scp">DICOM Receiver</button>
   <button class="tab-btn" onclick="showTab('dmwl')" data-i18n="tabs.dmwl">Worklist (DMWL)</button>
   <button class="tab-btn" onclick="showTab('commit')" data-i18n="tabs.commit" data-advanced="true">Storage Commit</button>
@@ -992,10 +1000,13 @@
             <th data-i18n="common.port">Port</th>
             <th>Status</th>
             <th>Message</th>
+            <th data-i18n="monitor.column">Monitoring</th>
+            <th></th>
           </tr></thead>
           <tbody id="dash-ae-tbody"></tbody>
         </table>
       </div>
+      <div id="dash-monitor-line" style="font-size:12px; color:#888; margin-top:8px"></div>
     </div>
     <!-- DICOMweb Health -->
     <div class="card" id="dash-dw-card" style="display:none">
@@ -1207,6 +1218,57 @@
     <div class="card"><h3 data-i18n="common.log">Log</h3><div class="log-box" id="log-cstore"></div></div>
   </div>
 
+  <!-- ── Import attached to a worklist order ─────────────────────── -->
+  <div id="tab-order_import" class="tab-panel">
+    <div class="card">
+      <h3 data-i18n="order_import.step_files">1. Images from outside</h3>
+      <p style="font-size:12px; color:#888; margin:0 0 10px" data-i18n="order_import.intro">Choose the CD or folder with the images of the other hospital.</p>
+      <div class="btn-row">
+        <input type="file" id="oi-folder" webkitdirectory style="display:none" onchange="oiUpload(this)">
+        <input type="file" id="oi-files" multiple style="display:none" onchange="oiUpload(this)">
+        <button class="btn primary oi-action" onclick="document.getElementById('oi-folder').click()" data-i18n="order_import.add_folder">Choose CD or folder…</button>
+        <button class="btn oi-action" onclick="document.getElementById('oi-files').click()" data-i18n="order_import.add_files">Choose files…</button>
+        <button class="btn oi-action" onclick="oiClear()" data-i18n="common.clear">Clear</button>
+      </div>
+      <div class="result-table-wrap" id="oi-studies-wrap" style="display:none; margin-top:10px">
+        <table>
+          <thead><tr>
+            <th></th><th data-i18n="dmwl.col_patient_name">Patient Name</th><th data-i18n="dmwl.col_patient_id">Patient ID</th>
+            <th data-i18n="order_import.field_PatientBirthDate">Date of birth</th><th data-i18n="order_import.study_date">Study date</th>
+            <th data-i18n="dmwl.col_modality">Modality</th><th data-i18n="order_import.description">Description</th>
+            <th data-i18n="order_import.institution">Institution</th><th data-i18n="order_import.counts">Series / images</th>
+          </tr></thead>
+          <tbody id="oi-studies"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card">
+      <h3 data-i18n="order_import.step_order">2. Order from the worklist</h3>
+      <div class="btn-row">
+        <button class="btn primary oi-action" onclick="oiChooseOrder()" data-i18n="order_import.choose_order">Choose order…</button>
+        <span id="oi-order" data-i18n="order_import.no_order">No order chosen yet.</span>
+      </div>
+      <div id="oi-compare"></div>
+      <label id="oi-confirm-row" style="display:none; margin-top:10px; color:#dc2626; font-weight:600; cursor:pointer">
+        <input type="checkbox" id="oi-confirm">
+        <span data-i18n="order_import.confirm">The patient data differ or could not be compared. I have checked that this is the same patient.</span>
+      </label>
+    </div>
+    <div class="card">
+      <h3 data-i18n="order_import.step_send">3. Send to</h3>
+      <div id="ae-oi"></div>
+      <label style="display:flex; align-items:center; gap:8px; margin-top:10px; font-size:13px; cursor:pointer">
+        <input type="checkbox" id="oi-keep-uid">
+        <span data-i18n="order_import.keep_uid">Keep the original Study Instance UID (the images become a separate study with the accession number of the order)</span>
+      </label>
+      <p id="oi-no-uid" style="display:none; font-size:12px; color:#b45309; margin:6px 0 0" data-i18n="order_import.no_uid">This order has no Study Instance UID, so the original one is kept.</p>
+      <div class="btn-row" style="margin-top:12px">
+        <button class="btn primary oi-action" onclick="oiSend()" data-i18n="order_import.send">Attach and send</button>
+        <span id="oi-status" style="font-size:13px"></span>
+      </div>
+    </div>
+  </div>
+
   <!-- ── DMWL ────────────────────────────────────────────────────── -->
   <div id="tab-dmwl" class="tab-panel">
     <div class="card"><h3 data-i18n="dmwl.worklist_scp">Worklist SCP</h3><div id="ae-dmwl"></div></div>
@@ -1227,7 +1289,6 @@
         <div class="field"><label data-i18n="cfind.modality">Modality</label><input id="dmwl-mod" list="modality-list"></div>
         <div class="field"><label data-i18n="cfind.accession">Accession #</label><input id="dmwl-acc"></div>
         <div class="field"><label data-i18n="dmwl.station_aet">Station AET</label><input id="dmwl-aet"></div>
-        <div class="field"><label data-i18n="dmwl.calling_aet">Calling AET</label><input id="dmwl-calling-aet" placeholder="(uses global local AE if blank)"></div>
       </div>
       <div class="btn-row" style="margin-top:12px">
         <button class="btn primary" onclick="doDMWL()" data-i18n="dmwl.query">Query Worklist</button>
@@ -1326,6 +1387,7 @@
           </div>
           <button class="btn" onclick="loadHL7Template()" style="margin-top:20px" data-i18n="hl7.load_template">Load Template</button>
           <button class="btn" onclick="refreshHL7Templates()" style="margin-top:20px" data-i18n="common.refresh">Refresh</button>
+          <button class="btn danger" id="hl7-template-delete" onclick="hl7DeleteMessage()" style="margin-top:20px; display:none" data-i18n="hl7.delete_message">Delete</button>
         </div>
         <div id="hl7-template-desc" style="font-size:12px; color:#888; margin-top:4px; min-height:16px"></div>
         <div class="field-grid" style="margin-top:10px">
@@ -1354,17 +1416,33 @@
           <div class="field"><label data-i18n="hl7.recv_facility">Receiving Facility</label><input id="hl7-rfac" value="HOSPITAL"></div>
           <div class="field"><label data-i18n="hl7.assigning_auth">Assigning Authority</label><input id="hl7-auth" value="HOSP"></div>
         </div>
+        <div class="field-grid" id="hl7-extra-fields"></div>
+        <p style="font-size:12px; color:#888; margin:8px 0 0" data-i18n="hl7.fields_note">Fields such as {accession} in the message are replaced by these values when it is sent. {ts} and {msgid} are filled in automatically. Any other name between braces gets its own box here.</p>
       </div>
       <div class="card">
         <h3 data-i18n="hl7.msg_to_send">Message to Send (edit directly)</h3>
         <textarea id="hl7-message" rows="8" placeholder="MSH|^~\&|..."></textarea>
+        <pre id="hl7-preview" style="display:none; font-size:12px; padding:8px; border:1px dashed #cbd5e0; border-radius:4px; overflow-x:auto; margin:8px 0 0"></pre>
         <div class="btn-row" style="margin-top:10px">
           <button class="btn primary" onclick="doHL7Send()" data-i18n="hl7.send_mllp">Send via MLLP</button>
+          <button class="btn" onclick="hl7Preview()" data-i18n="hl7.preview">Preview</button>
           <button class="btn" onclick="hl7ParseAndInspect('hl7-message')" data-i18n="hl7.inspect_btn">Inspect</button>
           <button class="btn" onclick="document.getElementById('hl7-message').value=''" data-i18n="common.clear">Clear</button>
           <label style="display:flex; align-items:center; gap:6px; font-size:13px; color:#555; margin-left:8px">
             <input type="checkbox" id="hl7-send-debug">
             <span data-i18n="hl7.show_mllp">Show raw MLLP bytes in log</span>
+          </label>
+          <label style="display:flex; align-items:center; gap:6px; font-size:13px; color:#555">
+            <input type="checkbox" id="hl7-new-id" checked>
+            <span data-i18n="hl7.new_control_id">New message control ID each time</span>
+          </label>
+        </div>
+        <div class="btn-row" style="margin-top:10px">
+          <input id="hl7-save-name" style="width:240px" data-i18n-placeholder="hl7.save_name" placeholder="Name for this message">
+          <button class="btn" onclick="hl7SaveMessage()" data-i18n="hl7.save_message">Save message</button>
+          <label style="display:flex; align-items:center; gap:6px; font-size:13px; color:#555">
+            <input type="checkbox" id="hl7-save-host" checked>
+            <span data-i18n="hl7.save_host">Including destination</span>
           </label>
         </div>
       </div>
@@ -2882,6 +2960,31 @@
       </p>
     </div>
     <div class="card">
+      <h3 data-i18n="monitor.settings">Monitoring</h3>
+      <p style="font-size:12px; color:#888; margin:0 0 10px" data-i18n="monitor.settings_note">Sends a C-ECHO to the nodes below at regular intervals and warns when one stops answering, and again when it is back. Messages contain no patient data.</p>
+      <label style="display:flex; align-items:center; gap:8px; cursor:pointer"><input type="checkbox" id="mon-enabled"> <span data-i18n="monitor.enabled">Monitor the remote AEs</span></label>
+      <div class="field-grid" style="margin-top:10px">
+        <div class="field" style="max-width:220px"><label data-i18n="monitor.interval">Check every (minutes)</label><input id="mon-interval" type="number" min="1" max="1440" value="5"></div>
+        <div class="field" style="max-width:260px"><label data-i18n="monitor.failures">Warn after this many misses in a row</label><input id="mon-failures" type="number" min="1" max="100" value="3"></div>
+      </div>
+      <div style="margin:10px 0; font-size:13px"><b data-i18n="monitor.nodes">Watched nodes</b><div id="mon-nodes" style="margin-top:6px"></div></div>
+      <label style="display:flex; align-items:center; gap:8px; cursor:pointer"><input type="checkbox" id="mon-relay"> <span data-i18n="monitor.relay">Also report problems of the anonymisation relay (quarantine, failed sends)</span></label>
+      <div class="field-grid" style="margin-top:10px">
+        <div class="field" style="flex:3"><label data-i18n="monitor.url">Webhook address (Teams, Slack, …)</label><input id="mon-url" autocomplete="off" placeholder="https://…"></div>
+        <div class="field" style="max-width:200px"><label data-i18n="monitor.format">Message format</label>
+          <select id="mon-format">
+            <option value="auto" data-i18n="monitor.format_auto">Automatic</option>
+            <option value="teams" data-i18n="monitor.format_teams">Teams (Adaptive Card)</option>
+            <option value="text" data-i18n="monitor.format_text">Plain text (Slack, Mattermost)</option>
+          </select></div>
+      </div>
+      <p style="font-size:12px; color:#888; margin:6px 0 10px" data-i18n="monitor.url_note">For Teams: create a workflow "Post to a channel when a webhook request is received" and paste its address. Leave empty to see problems on the dashboard and in the log only.</p>
+      <div class="btn-row">
+        <button class="btn" onclick="testMonitorWebhook()" data-i18n="monitor.test">Send test message</button>
+        <span id="mon-test-status" style="font-size:12px; color:#888"></span>
+      </div>
+    </div>
+    <div class="card">
       <h3 data-i18n="settings.config_backup">Configuration Backup</h3>
       <p style="font-size:12px; color:#888; margin:0 0 10px" data-i18n="settings.config_backup_note">Export or restore the system configuration (AE settings, HL7, web server, presets). User settings are not included.</p>
       <div class="btn-row">
@@ -3103,6 +3206,24 @@
            style="background:#fff; border:1px solid #e0e0e0; border-radius:3px;
                   font-family:Consolas,monospace; font-size:12px; padding:8px;
                   height:520px; overflow-y:auto; white-space:pre; word-break:break-all"></div>
+    </div>
+    <div class="card" id="audit-card" style="display:none">
+      <h3 data-i18n="logs.audit_title">Audit log</h3>
+      <div class="btn-row">
+        <button class="btn primary" onclick="verifyAuditLog()" data-i18n="logs.audit_verify">Check for tampering</button>
+        <span style="font-size:12px; color:#888" data-i18n="logs.audit_note">Every record is sealed together with the one before it, so edited, inserted or removed records show up.</span>
+      </div>
+      <div id="audit-verify-result" role="status" style="white-space:pre-line; font-size:13px; margin:8px 0"></div>
+      <h4 style="margin:12px 0 6px; font-size:14px" data-i18n="logs.changes_title">Changed settings</h4>
+      <div class="result-table-wrap" style="max-height:360px; overflow-y:auto">
+        <table>
+          <thead><tr>
+            <th data-i18n="logs.col_time">Time</th><th data-i18n="common.username">Username</th>
+            <th data-i18n="logs.col_setting">Setting</th><th data-i18n="logs.col_old">Old</th><th data-i18n="logs.col_new">New</th>
+          </tr></thead>
+          <tbody id="audit-changes"></tbody>
+        </table>
+      </div>
     </div>
   </div>
 
@@ -4259,13 +4380,32 @@
           </tbody>
         </table>
       </div>
-      <p style="font-size:11px; color:#888; margin:0" data-i18n="dicomize.wl_select_hint">
+      <p id="dz-wl-hint" style="font-size:11px; color:#888; margin:0" data-i18n="dicomize.wl_select_hint">
         Click a row to fill Patient &amp; Study data in the DICOMize form.
       </p>
 
     </div><!-- /modal-body -->
   </div><!-- /modal -->
 </div><!-- /dz-wl-modal -->
+
+<!-- Connection test -->
+<div class="modal-backdrop" id="ct-modal" onclick="if(event.target===this)closeConnTest()">
+  <div class="modal" style="width:min(96vw,900px); max-height:90vh">
+    <div class="modal-header">
+      <span><span data-i18n="conntest.title">Connection test</span> – <span id="ct-node"></span></span>
+      <button class="modal-close" onclick="closeConnTest()" aria-label="Close">&times;</button>
+    </div>
+    <div class="modal-body" style="overflow-y:auto; gap:10px">
+      <table class="sr-flat-table"><tbody id="ct-steps"></tbody></table>
+      <div id="ct-verdict" role="status" style="font-weight:600"></div>
+      <p style="font-size:12px; color:#888; margin:0" data-i18n="conntest.note">The test asks for a study that does not exist, so no patient data is requested and nothing is stored.</p>
+      <div class="btn-row">
+        <button class="btn primary" id="ct-save" onclick="saveConnReport()" data-i18n="conntest.save">Save report…</button>
+        <button class="btn" id="ct-again" data-i18n="conntest.again">Test again</button>
+      </div>
+    </div>
+  </div>
+</div>
 
 
 <!-- ══════════════════════════════════════════════════════════════════
@@ -4394,6 +4534,8 @@
 <script src="/static/js/echo.js"></script>
 <script src="/static/js/cfind.js"></script>
 <script src="/static/js/diagnose.js"></script>
+<script src="/static/js/connection.js"></script>
+<script src="/static/js/order-import.js"></script>
 <script src="/static/js/cstore.js"></script>
 <script src="/static/js/jobs.js"></script>
 <script src="/static/js/dmwl.js"></script>

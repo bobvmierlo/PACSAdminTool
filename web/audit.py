@@ -97,12 +97,17 @@ def log(
         entry["error"] = error
     with _lock:
         audit_logger = _get_audit_logger()
-        line = _chain.seal(entry)
-        audit_logger.info("%s", line)
+        written = False
         try:
-            _chain.commit(line)
+            with _chain.exclusive():
+                line = _chain.seal(entry)
+                audit_logger.info("%s", line)
+                written = True
+                _chain.commit(line)
         except OSError:
-            logging.getLogger(__name__).exception("Could not store the audit seal")
+            logging.getLogger(__name__).exception("Could not seal an audit record")
+            if not written:       # a record without a seal beats no record
+                audit_logger.info("%s", json.dumps(entry, default=str))
 
 
 def verify() -> dict:
@@ -110,7 +115,8 @@ def verify() -> dict:
     with _lock:
         _get_audit_logger()
         chain = _chain
-        snap = chain.snapshot()
+        with chain.exclusive():
+            snap = chain.snapshot()
     return chain.verify(snap)
 
 
@@ -118,7 +124,7 @@ def verify() -> dict:
 # What changed: old and new values of a settings change
 # ---------------------------------------------------------------------------
 
-_SECRET_WORDS = ("password", "passwd", "token", "secret", "webhook", "api_key")
+_SECRET_WORDS = ("password", "passwd", "token", "secret", "webhook_url", "api_key")
 _MAX_CHANGES = 100
 _MAX_VALUE_LEN = 200
 

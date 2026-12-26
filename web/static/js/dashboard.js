@@ -51,16 +51,23 @@ async function loadDashboard() {
         tr.dataset.host    = ae.host;
         tr.dataset.port    = ae.port;
         tr.dataset.src     = ae._src;
+        tr.dataset.name    = ae.name || "";
         tr.innerHTML = `
           <td>${escapeHtml(ae.name || "")}${srcBadge}</td>
           <td>${escapeHtml(ae.ae_title)}</td>
           <td>${escapeHtml(ae.host)}</td>
           <td>${escapeHtml(ae.port)}</td>
           <td><span class="badge-pending" id="${badgeId}">–</span></td>
-          <td id="${msgId}" style="font-size:12px; color:#888"></td>`;
+          <td id="${msgId}" style="font-size:12px; color:#888"></td>
+          <td class="dash-mon" style="white-space:nowrap"></td>
+          <td><button class="btn" style="padding:2px 8px; font-size:11px">${escapeHtml(i18n("conntest.button"))}</button></td>`;
+        tr.querySelector("button").onclick = () =>
+          openConnTest({ ae_title: ae.ae_title, host: ae.host, port: ae.port });
         tbody.appendChild(tr);
       });
     }
+
+    refreshMonitoring();
 
     // DICOMweb health section
     const sysDW  = data.dicomweb_presets      || appConfig.dicomweb_presets   || [];

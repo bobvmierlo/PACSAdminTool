@@ -15,10 +15,11 @@ Can also be run locally with Python and pip, or deployed as a Docker container.
 
 | Tab | Functionality |
 |-----|--------------|
-| **Dashboard** | AE connectivity health check (batch C-ECHO all presets at once), service status, recent audit activity |
+| **Dashboard** | AE connectivity health check (batch C-ECHO all presets at once), service status, optional [monitoring](#monitoring) with alerts, a [connection test](#connection-test) per node with a report for the vendor, recent audit activity |
 | **C-FIND / Q-R** | Patient/Study/Series/Image level C-FIND with query builder; multi-select results with checkboxes; bulk C-MOVE or C-GET retrieve |
 | **Study Diagnosis** | Find out why a study does not transfer or export completely: lists it object by object, retrieves it (C-GET or C-MOVE), requests missing objects one by one, checks every object for damage, and tests which object types the intended receiver accepts; ends in a plain-language conclusion and a downloadable report |
 | **C-STORE** | Send single files or entire folder trees to any Storage SCP; presentation contexts are negotiated from the files, so compressed and video (MPEG-2 / MPEG-4 AVC / HEVC) instances are sent in their own transfer syntax |
+| **Import to Order** | Attach images from outside (a CD, another hospital) to an order from the worklist: patient, accession number and Study UID come from the order, with a warning when the patient does not match; then send to the PACS |
 | **DICOM Receiver** | Embedded DICOM SCP — receive C-STORE and C-ECHO; auto-saves files; inspect tags or delete files per-row; auto-purges files older than 24 h |
 | **DMWL** | Full Modality Worklist query with export to CSV |
 | **Storage Commit** | Send N-ACTION storage commitment requests; receive async N-EVENT-REPORT responses with committed/failed breakdown |
@@ -28,14 +29,14 @@ Can also be run locally with Python and pip, or deployed as a Docker container.
 | **SR Viewer** | Parse any DICOM Structured Report as an interactive collapsible tree; colour-coded type/relationship badges; DCM-coded concepts link to the NEMA PS3.16 standard; filter bar |
 | **KOS Creator** | Build a DICOM Key Object Selection document (XDS-I manifest) from existing DICOM files |
 | **DICOMize** | Convert non-DICOM files to DICOM: PDF → Encapsulated PDF, images (JPEG/PNG/BMP/TIFF/WebP) → Secondary Capture, video (MP4/MOV) → Encapsulated Video; download or send directly to a PACS via C-STORE |
-| **Anonymizer** | Strip PHI from one or more DICOM files using a Basic or Full profile; optionally remove private tags and generate fresh Study/Series/Instance UIDs (batch-consistent); warns when burned-in pixel PHI is likely; download result as a ZIP |
+| **Anonymizer** | Strip PHI from one or more DICOM files using a Basic or Full profile; optionally remove private tags and generate fresh Study/Series/Instance UIDs (batch-consistent); warns when burned-in pixel PHI is likely; reads the result back and withholds files in which the original patient can still be found; download result as a ZIP |
 | **Anonymisation Relay** | Unattended de-identification gateway: each pipeline (project) has its own AE title and port — send a study from the PACS and it comes back de-identified (study number or one-way code), with burned-in text blacked out (RSNA CTP signature library + your own rules), headers cleaned per DICOM PS3.15 Basic Profile, and the original patient retrievable from the key list (audited) |
 | **UID Remapper** | Generate fresh Study / Series / Instance UIDs for a batch of DICOM files while preserving internal referential integrity; preview the old→new UID mapping before downloading as ZIP |
 | **DICOMDIR** | Read a DICOMDIR file and browse the Patient → Study → Series → Instance hierarchy; or generate a standards-compliant DICOMDIR from uploaded files/folder and download as ZIP |
 | **DICOMweb** | QIDO-RS study/series/instance queries, STOW-RS multi-file upload, WADO-RS retrieve (packaged as ZIP); preset-based server configuration with Basic Auth and Bearer Token support |
-| **HL7** | Send/receive HL7 v2 messages over MLLP; built-in templates for ORM, ORU, ADT, SIU, OML, QBP; deep **message inspector** with a hierarchical Segment → Field → Component → Sub-component tree, per-position HL7 definitions (v2.1–2.8.1) and structural analysis |
+| **HL7** | Send/receive HL7 v2 messages over MLLP; built-in templates for ORM, ORU, ADT, SIU, OML, QBP; saved messages with fill-in fields and a new control ID per send; deep **message inspector** with a hierarchical Segment → Field → Component → Sub-component tree, per-position HL7 definitions (v2.1–2.8.1) and structural analysis |
 | **Settings** | Manage local AE title/port, remote AE presets, HL7 defaults, language, log level |
-| **Logs** | Live view of application logs from `~/.pacs_admin_tool/logs/` |
+| **Logs** | Live view of application logs from `~/.pacs_admin_tool/logs/`; for administrators also a tamper check of the audit log and a list of changed settings |
 
 ---
 
@@ -201,6 +202,13 @@ you can preset the code with the `PACS_SETUP_CODE` environment variable.
   and every access to patient data: queries with their search criteria and
   the patient IDs returned, and opening received images, series and HL7
   history. It is kept for 365 days by default and is only visible to admins.
+- Configuration changes are recorded with their **old and new values**
+  (passwords, tokens and webhook addresses are masked).
+- Audit records are **sealed in a chain**: Logs → *Check for tampering* shows
+  records that were edited, inserted or removed. The seal key is in
+  `audit_chain.json` in the data directory — include it in your backup. It
+  protects against edits to the log files; somebody with full access to the
+  data directory can still replace both.
 - The whole log folder is capped at **500 MB**; when that is reached the
   oldest logs are removed first (application logs before audit logs).
 
@@ -411,6 +419,45 @@ The UI supports English and Dutch. Switch languages in the **Settings** tab.
 
 ## DICOM Operations Reference
 
+Every tab that connects to another node has a **Call as** field: the AE title
+to identify as, for example `CT1`, to see what the PACS does for that device.
+Leave it empty to use the local AE title.
+
+### Connection test
+
+*Test connection* (Dashboard, next to the AE fields, and in Settings) checks one
+node completely: network, association, C-ECHO, C-FIND, C-GET, C-MOVE to our own
+AE title, whether the DICOM Receiver is running, and which image types and
+services the node accepts. Each step explains in plain language what is wrong.
+The queries use a study that cannot exist, so no patient data is requested. The
+result can be saved as a text report for the vendor.
+
+### Monitoring
+
+Settings → *Monitoring* (administrators, off by default) sends a C-ECHO to the
+system AE presets every few minutes. An alert goes out after a configurable
+number of misses in a row, and another when the node is back. For the
+anonymisation relay it reports new objects in quarantine, sending that keeps
+failing, and a receiver that cannot start.
+
+Alerts go to a webhook: an Adaptive Card for Microsoft Teams (Power Automate
+workflow), or `{"text": …}` for Slack, Mattermost and others. They contain node
+and project names, never patient data. Alerts that cannot be delivered are kept
+and retried. The server needs outbound HTTPS access to the webhook.
+
+### Import to Order
+
+1. Choose a CD or folder; files that are not DICOM images are skipped.
+2. Choose the order from the worklist. The patient in the images is compared
+   with the one in the order; a contradiction has to be confirmed and is audited.
+3. Send to the PACS.
+
+Patient data, accession number and Study Instance UID come from the order; series
+and images get new UIDs that are derived from the old ones, so a second import of
+the same CD gives no duplicates. The previous values are kept in the *Original
+Attributes Sequence*. Optionally all original UIDs are kept. Uploaded files are
+deleted after sending, or after 4 hours.
+
 ### C-FIND
 - Supports Patient Root and Study Root query models
 - Query levels: PATIENT, STUDY, SERIES, IMAGE
@@ -538,6 +585,7 @@ All files from the same original study receive the same new `StudyInstanceUID`, 
 - **Remove private tags** (on by default): strips all odd-group (vendor private) elements, a common hiding place for PHI
 - **Generate new UIDs** (on by default): replaces Study/Series/SOP Instance UIDs with fresh `2.25.` UIDs, consistently across the whole batch so referential integrity is preserved — the original UIDs are a re-identification vector
 - **Burned-in PHI warnings**: files with `BurnedInAnnotation=YES`, or modalities that typically burn patient data into the pixels (US, SC, OT, XC, ES), are flagged in `ANONYMIZATION_WARNINGS.txt` inside the ZIP — tag anonymisation cannot clean pixel data, so review those images visually
+- **Check afterwards**: every result is read back and searched for the original name, numbers and UIDs. In texts they are masked; a file in which they can still be found is withheld and listed. The relay does the same and sends such objects to quarantine
 - Replacement patient name and ID can be specified
 - Output downloaded as a ZIP archive
 
@@ -673,6 +721,11 @@ The generated KOS includes:
 | QBP^Q22 | Patient demographics query (PDQ) |
 
 All templates are editable before sending. Raw HL7 text can also be pasted directly.
+
+Fields such as `{accession}`, `{pid}` or a name of your own like `{ward}` stay in
+the message and are filled in when it is sent; `{ts}` and `{msgid}` are automatic.
+Messages can be saved under a name, with their destination, for all users. They are
+stored in `hl7_templates/` in the data directory, so they survive an update.
 
 ---
 

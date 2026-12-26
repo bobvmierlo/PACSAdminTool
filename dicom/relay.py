@@ -298,11 +298,18 @@ class _Stats:
         self.sent = 0
         self.dropped = 0
         self.quarantined = 0
+        self.quarantined_by_stage: dict[str, int] = {}
         self.send_errors = 0
+        self.send_failures_in_a_row = 0
+        self.last_send_error = None
         self.last_received = None
         self.last_sent = None
         self.last_error = None
         self.last_error_at = None
+
+    def add_quarantined(self, stage: str) -> None:
+        self.quarantined += 1
+        self.quarantined_by_stage[stage] = self.quarantined_by_stage.get(stage, 0) + 1
 
     def to_dict(self):
         return dict(self.__dict__)
@@ -322,6 +329,7 @@ class RelayPipeline:
         for d in (self.incoming, self.outgoing, self.quarantine):
             os.makedirs(d, exist_ok=True)
         self.stats = _Stats()
+        self.run_id = secrets.token_hex(4)      # tells one run's counters from another's
         self._listener = None
         self._stop = threading.Event()
         self._wake_worker = threading.Event()
@@ -697,7 +705,7 @@ class RelayPipeline:
         except OSError as exc:
             self.manager.log(self, f"Could not quarantine instance: {exc}", "err")
             return "error"
-        self.stats.quarantined += 1
+        self.stats.add_quarantined(stage)
         self.stats.last_error = reason
         self.stats.last_error_at = _now_iso()
         self.manager.log(self, f"Quarantined ({QUARANTINE_STAGES.get(stage, stage)}): {reason}",
@@ -812,6 +820,8 @@ class RelayPipeline:
         self._backoff = min(300.0, max(5.0, self._backoff * 2))
         self._backoff_until = time.time() + self._backoff
         self.stats.send_errors += 1
+        self.stats.send_failures_in_a_row += 1
+        self.stats.last_send_error = msg
         self.stats.last_error = msg
         self.stats.last_error_at = _now_iso()
         self.manager.log(self, f"{msg} — retrying in {int(self._backoff)} s", "err")
@@ -884,6 +894,7 @@ class RelayPipeline:
                                    f"{preset['ae_title']}")
                 return
             self._backoff = 0.0
+            self.stats.send_failures_in_a_row = 0
             if len(files) == _SEND_BATCH:
                 self._wake_export.set()
 
@@ -910,7 +921,7 @@ class RelayPipeline:
         except OSError:
             pass
         self._attempts.pop(path, None)
-        self.stats.quarantined += 1
+        self.stats.add_quarantined("send")
         self.manager.log(self, f"Quarantined after repeated refusal: {detail}", "err")
 
     def status(self) -> dict:
