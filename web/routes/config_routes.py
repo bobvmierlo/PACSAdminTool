@@ -5,7 +5,7 @@ import logging
 from flask import Blueprint, jsonify, request
 
 import web.context as ctx
-from web.audit import log as _audit
+from web.audit import changes as _changes, log as _audit
 from web.auth import require_login, is_admin
 from web.helpers import _req_ip, _req_user
 
@@ -201,6 +201,7 @@ def save_config_route():
         logger.warning("Non-admin attempted to write admin-only config keys: %s", sorted(restricted))
         return jsonify({"ok": False, "error": "Admin access required."}), 403
     logger.debug("Config update keys: %s", list(data.keys()))
+    changed = _changes({k: ctx.config.get(k) for k in data}, data)
     ctx.config.update(data)
     save_config(ctx.config)
     if "log_level" in data:
@@ -211,5 +212,5 @@ def save_config_route():
         set_language(data["language"])
         logger.info("Language changed to %s", data["language"])
     _audit("config.save", ip=_req_ip(), user=_req_user(),
-           detail={"keys": sorted(data.keys())})
+           detail={"keys": sorted(data.keys()), "changes": changed})
     return jsonify({"ok": True})

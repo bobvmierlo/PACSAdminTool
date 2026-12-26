@@ -8,6 +8,7 @@ web.context so there is a single source of truth.
 
 import logging
 import os
+import re
 import secrets
 from datetime import datetime, timezone
 
@@ -68,6 +69,29 @@ def _local_ae() -> str:
     return ctx.config.get("local_ae", {}).get("ae_title", "PACSADMIN")
 
 
+_AE_TITLE_RE = re.compile(r"^[ -\[\]-~]{1,16}$")     # printable ASCII, no backslash
+
+
+def calling_ae_from(d) -> tuple[str, str | None]:
+    """The AE title to call as: ``(ae_title, error)``.
+
+    Requests may name another calling AE ("calling_ae"), to test what a
+    modality would see. Empty means our own.
+    """
+    raw = str(d.get("calling_ae") or d.get("calling_aet") or "").strip()
+    if not raw:
+        return _local_ae(), None
+    if not _AE_TITLE_RE.match(raw):
+        return "", ("The calling AE title must be 1-16 ordinary characters, "
+                    "without a backslash.")
+    return raw, None
+
+
+def _calling_ae(d) -> str:
+    """calling_ae_from() for requests that passed _require_dicom_fields()."""
+    return calling_ae_from(d)[0]
+
+
 def _dicom_tls() -> dict | None:
     """Return the dicom_tls config dict if TLS is enabled, else None.
 
@@ -111,7 +135,8 @@ def _require_dicom_fields(d: dict | None):
         return _bad_request(
             f"'port' must be an integer between 1 and 65535, got: {d['port']!r}."
         )
-    return None
+    error = calling_ae_from(d)[1]
+    return _bad_request(error) if error else None
 
 
 def _require_hl7_fields(d: dict | None):

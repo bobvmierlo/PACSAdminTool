@@ -9,6 +9,7 @@ import re
 import tempfile
 import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 from flask import Blueprint, jsonify, request, send_file
 
@@ -16,10 +17,11 @@ from config.manager import APP_DIR
 from dicom import save_dataset
 
 import web.context as ctx
-from web.audit import log as _audit, patient_ids, query_criteria
+from web.audit import changes as _changes, log as _audit, patient_ids, query_criteria
 from web.auth import is_admin, require_login
 from web.helpers import (
     _bad_request,
+    _calling_ae,
     _client_room,
     _dataset_to_tag_list,
     _dicom_tls,
@@ -30,6 +32,7 @@ from web.helpers import (
     _require_dicom_fields,
     _safe_str,
     _upload_path,
+    calling_ae_from,
     resolve_receive_dir,
 )
 from web.jobs import create_job, get_job, update_job
@@ -129,20 +132,47 @@ def _delete_tags_recursive(ds, tags: set) -> None:
                 _delete_tags_recursive(item, tags)
 
 
+def _replace_identity(ds, name: str, pid: str) -> None:
+    """Replace the patient's name and ID, also inside sequences."""
+    for elem in ds:
+        if elem.VR == "SQ":
+            for item in elem.value or []:
+                if "PatientName" in item:
+                    item.PatientName = name
+                if "PatientID" in item:
+                    item.PatientID = pid
+                _replace_identity(item, name, pid)
+
+
+class AnonymizationLeak(Exception):
+    """The result still identifies the patient, so it is withheld."""
+
+
+# Attributes the check afterwards takes its search values from.
+_IDENTIFYING_TAGS = [(0x0008, 0x0050), (0x0010, 0x0030), (0x0010, 0x1000),
+                     (0x0010, 0x1001), (0x0010, 0x1002), (0x0010, 0x1005)]
+
+
 def _anonymize_dataset(ds, phi_tags, repl_name: str, repl_id: str,
                        remove_private: bool = False,
-                       uid_maps: dict | None = None) -> list[str]:
-    """Anonymise *ds* in place and return a list of warning strings.
+                       uid_map: dict | None = None,
+                       keep=()) -> tuple[list[str], object]:
+    """Anonymise *ds* in place; returns (warnings, identifiers to verify).
 
-    uid_maps, when given, is a dict of three old→new maps shared across the
-    whole batch ({"study": {}, "series": {}, "instance": {}}) so all files
-    from one study keep referential integrity after remapping.
+    uid_map, when given, is an old→new map shared across the whole batch so
+    all files from one study keep referential integrity after remapping.
+    keep: tags (int) the user leaves in on purpose, so not searched for.
     """
     import pydicom
+    from dicom.deid.verify import collect_identifiers, mask_identifiers, remap_uids
+
+    ids = collect_identifiers(ds, keep=keep, uids=uid_map is not None,
+                              replacements=(repl_name, repl_id))
 
     warnings: list[str] = []
     ds.PatientName = repl_name
     ds.PatientID   = repl_id
+    _replace_identity(ds, repl_name, repl_id)
     tags = {pydicom.tag.Tag(group, elem) for group, elem in phi_tags}
     _delete_tags_recursive(ds, tags)
 
@@ -152,19 +182,13 @@ def _anonymize_dataset(ds, phi_tags, repl_name: str, repl_id: str,
         except Exception:
             warnings.append("could not remove private tags")
 
-    if uid_maps is not None:
-        for attr, key in (("StudyInstanceUID",  "study"),
-                          ("SeriesInstanceUID", "series"),
-                          ("SOPInstanceUID",    "instance")):
-            old = str(getattr(ds, attr, "") or "")
-            if not old:
-                continue
-            new = uid_maps[key].setdefault(old, _new_anon_uid())
-            setattr(ds, attr, new)
-            if attr == "SOPInstanceUID":
-                fm = getattr(ds, "file_meta", None)
-                if fm is not None and hasattr(fm, "MediaStorageSOPInstanceUID"):
-                    fm.MediaStorageSOPInstanceUID = new
+    if uid_map is not None:
+        remap_uids(ds, uid_map, _new_anon_uid)
+
+    masked = mask_identifiers(ds, ids)
+    if masked:
+        warnings.append("the original patient was still mentioned in " + ", ".join(masked)
+                        + " — replaced by ***")
 
     # Warn when PHI may be burned into the pixel data itself — tag-level
     # anonymisation cannot remove that.
@@ -176,7 +200,59 @@ def _anonymize_dataset(ds, phi_tags, repl_name: str, repl_id: str,
     elif modality in _BURNED_IN_MODALITIES and hasattr(ds, "PixelData"):
         warnings.append(f"modality {modality} images frequently contain "
                         "burned-in patient data; visual review recommended")
-    return warnings
+    return warnings, ids
+
+
+class _Anonymizer:
+    """The Anonymizer tab's settings, applied to a batch of uploads."""
+
+    def __init__(self, form):
+        self.profile   = form.get("profile", "basic")
+        self.repl_name = form.get("patient_name", "Anonymous")
+        self.repl_id   = form.get("patient_id", "ANON")
+        self.phi_tags  = _phi_tags_from_form(form)
+        # Both default to on: private tags often carry identifiers, and
+        # original UIDs link the result back to the source study.
+        self.remove_private = _anon_flag(form, "remove_private", default=True)
+        self.new_uids       = _anon_flag(form, "new_uids", default=True)
+        # Only a custom profile can keep an identifying attribute on purpose.
+        self.keep = [] if self.profile in ("basic", "full") else [
+            (g << 16) | e for g, e in _IDENTIFYING_TAGS if (g, e) not in self.phi_tags]
+        self.uid_map: dict | None = {} if self.new_uids else None
+        self.errors: list[str] = []
+        self.warnings: list[str] = []
+        self.withheld = 0
+
+    def process(self, upload) -> bytes | None:
+        """The anonymised file, or None (with the reason in self.errors)."""
+        import pydicom
+        from dicom.deid.verify import verify_file
+        name = upload.filename or "?"
+        try:
+            ds = pydicom.dcmread(io.BytesIO(upload.read()))
+            warnings, ids = _anonymize_dataset(
+                ds, self.phi_tags, self.repl_name, self.repl_id,
+                remove_private=self.remove_private, uid_map=self.uid_map,
+                keep=self.keep)
+            out = io.BytesIO()
+            save_dataset(ds, out)
+            # Read the result back as the recipient would and search it.
+            out.seek(0)
+            leaks = verify_file(out, ids)
+            if leaks:
+                raise AnonymizationLeak(
+                    "withheld: the original patient can still be found in " + ", ".join(leaks))
+        except Exception as exc:
+            self.withheld += isinstance(exc, AnonymizationLeak)
+            self.errors.append(f"{name}: {exc}")
+            return None
+        self.warnings.extend(f"{name}: {w}" for w in warnings)
+        return out.getvalue()
+
+    def audit_detail(self) -> dict:
+        return {"profile": self.profile, "remove_private": self.remove_private,
+                "new_uids": self.new_uids, "warnings": len(self.warnings),
+                "failed": len(self.errors), "withheld": self.withheld}
 
 
 # ── C-ECHO ────────────────────────────────────────────────────────────────────
@@ -190,9 +266,10 @@ def dicom_echo():
         return err
     from dicom.operations import c_echo
     try:
-        ok, msg = c_echo(_local_ae(), d["host"], int(d["port"]), d["ae_title"], tls=_dicom_tls())
+        ok, msg = c_echo(_calling_ae(d), d["host"], int(d["port"]), d["ae_title"], tls=_dicom_tls())
         _audit("dicom.c_echo", ip=_req_ip(), user=_req_user(),
-               detail={"ae_title": d["ae_title"], "host": d["host"], "port": d["port"]},
+               detail={"ae_title": d["ae_title"], "host": d["host"], "port": d["port"],
+                       "calling_ae": _calling_ae(d)},
                result="ok" if ok else "error", error=None if ok else msg)
         return jsonify({"ok": ok, "message": msg})
     except Exception as e:
@@ -213,21 +290,26 @@ def dicom_echo_batch():
 
     to = _client_room()
 
-    def run():
+    local_ae, tls = _local_ae(), _dicom_tls()
+
+    def test(ae_cfg):
         from dicom.operations import c_echo
-        for ae_cfg in remote_aes:
-            name = ae_cfg.get("name") or ae_cfg.get("ae_title", "?")
-            try:
-                ok, msg = c_echo(
-                    _local_ae(), ae_cfg["host"], int(ae_cfg["port"]), ae_cfg["ae_title"],
-                    tls=_dicom_tls())
-            except Exception as exc:
-                ok, msg = False, str(exc)
-            ctx.socketio.emit("batch_echo_result", {
-                "name": name, "ae_title": ae_cfg.get("ae_title", ""),
-                "host": ae_cfg.get("host", ""), "port": ae_cfg.get("port", 0),
-                "ok": ok, "message": msg,
-            }, to=to)
+        try:
+            ok, msg = c_echo(local_ae, ae_cfg["host"], int(ae_cfg["port"]),
+                             ae_cfg["ae_title"], tls=tls)
+        except Exception as exc:
+            ok, msg = False, str(exc)
+        ctx.socketio.emit("batch_echo_result", {
+            "name": ae_cfg.get("name") or ae_cfg.get("ae_title", "?"),
+            "ae_title": ae_cfg.get("ae_title", ""),
+            "host": ae_cfg.get("host", ""), "port": ae_cfg.get("port", 0),
+            "ok": ok, "message": msg,
+        }, to=to)
+
+    def run():
+        # Side by side: one unreachable node should not hold up the rest.
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(test, remote_aes))
         ctx.socketio.emit("batch_echo_done", {"total": len(remote_aes)}, to=to)
 
     threading.Thread(target=run, daemon=True).start()
@@ -267,22 +349,46 @@ _CFIND_FILTER_KEYS = {
 
 
 def _cfind_extra_tag(ds, raw: str) -> None:
-    """Add one user-supplied extra return tag (keyword or "(gggg,eeee)") to *ds*."""
-    from pydicom.datadict import dictionary_VR, tag_for_keyword
+    """Add one user-supplied extra return tag to *ds*.
+
+    Accepts a keyword, "(gggg,eeee)", or a private attribute as
+    "(gggg,eeee,Private Creator)". Raises ValueError with an explanation.
+    """
+    from pydicom.datadict import (dictionary_VR, private_dictionary_VR, tag_for_keyword)
     from pydicom.tag import Tag
 
     raw = raw.strip()
     if not raw:
         return
-    m = re.match(r"^\(?\s*([0-9A-Fa-f]{4})\s*,\s*([0-9A-Fa-f]{4})\s*\)?$", raw)
-    if m:
-        tag = Tag(int(m.group(1), 16), int(m.group(2), 16))
-        vr = dictionary_VR(tag)
-        ds.add_new(tag, vr, "")
+    m = re.match(r"^\(?\s*([0-9A-Fa-f]{4})\s*,\s*([0-9A-Fa-f]{4})\s*(?:,\s*(.+?)\s*)?\)?$", raw)
+    if not m:
+        tag = tag_for_keyword(raw)
+        if tag is None:
+            raise ValueError(f"Unknown extra tag '{raw}'.")
+        ds.add_new(tag, dictionary_VR(tag), None)
         return
-    tag = tag_for_keyword(raw)
-    if tag is not None:
-        setattr(ds, raw, "")
+    group, elem, creator = int(m.group(1), 16), int(m.group(2), 16), (m.group(3) or "").strip()
+    if group % 2 == 0:
+        tag = Tag(group, elem)
+        try:
+            vr = dictionary_VR(tag)
+        except KeyError:
+            raise ValueError(f"Unknown extra tag '{raw}'.") from None
+        ds.add_new(tag, vr.split(" or ")[0], None)
+        return
+    # Private: a match key needs its creator in the same block, or the
+    # archive cannot tell whose attribute is meant.
+    offset, block = elem & 0xFF, elem >> 8
+    if elem < 0x1000:
+        block = 0x10
+    if creator:
+        ds.add_new(Tag(group, block), "LO", creator)
+    tag = Tag(group, (block << 8) | offset)
+    try:
+        vr = private_dictionary_VR(tag, creator) if creator else "UN"
+    except KeyError:
+        vr = "LO"
+    ds.add_new(tag, vr, None)
 
 
 @bp.route("/api/dicom/find", methods=["POST"])
@@ -314,11 +420,14 @@ def dicom_find():
         if modality_key in level_keys:
             setattr(ds, modality_key, d.get("modality", ""))
 
-        for raw_tag in d.get("extra_tags", []) or []:
-            _cfind_extra_tag(ds, str(raw_tag))
+        try:
+            for raw_tag in d.get("extra_tags", []) or []:
+                _cfind_extra_tag(ds, str(raw_tag))
+        except ValueError as exc:
+            return jsonify({"ok": False, "message": str(exc), "results": []}), 400
 
         ok, results, msg = c_find(
-            _local_ae(), d["host"], int(d["port"]), d["ae_title"],
+            _calling_ae(d), d["host"], int(d["port"]), d["ae_title"],
             ds, d.get("query_model", "STUDY"), tls=_dicom_tls())
 
         rows = [{
@@ -335,7 +444,7 @@ def dicom_find():
 
         _audit("dicom.c_find", ip=_req_ip(), user=_req_user(),
                detail={"ae_title": d["ae_title"], "host": d["host"], "port": d["port"],
-                       "level": d.get("query_level"),
+                       "calling_ae": _calling_ae(d), "level": d.get("query_level"),
                        "criteria": query_criteria(d, (*_CFIND_FILTER_KEYS, "modality")),
                        "results": len(rows), "patient_ids": patient_ids(rows)},
                result="ok" if ok else "error", error=None if ok else msg)
@@ -368,7 +477,8 @@ def dicom_move():
         to = _client_room()
         job_id = create_job("cmove")
         ip, user = _req_ip(), _req_user()     # captured before leaving the request
-        move_dest = d.get("move_dest", _local_ae())
+        calling = _calling_ae(d)
+        move_dest = d.get("move_dest") or _local_ae()
 
         def on_progress(m):
             _log("cfind", m, to=to)
@@ -376,11 +486,11 @@ def dicom_move():
 
         def run():
             ok, msg = c_move(
-                _local_ae(), d["host"], int(d["port"]), d["ae_title"],
+                calling, d["host"], int(d["port"]), d["ae_title"],
                 ds, move_dest, d.get("query_model", "STUDY"),
                 callback=on_progress, tls=_dicom_tls())
             _audit("dicom.c_move", ip=ip, user=user,
-                   detail={"ae_title": d["ae_title"], "host": d["host"],
+                   detail={"ae_title": d["ae_title"], "host": d["host"], "calling_ae": calling,
                            "study_uid": d.get("study_uid"), "move_dest": move_dest},
                    result="ok" if ok else "error", error=None if ok else msg)
             _log("cfind", msg, "ok" if ok else "err", to=to)
@@ -416,6 +526,8 @@ def dicom_get():
 
         to = _client_room()
         job_id = create_job("cget")
+        ip, user = _req_ip(), _req_user()
+        calling = _calling_ae(d)
 
         def on_progress(m):
             _log("cfind", m, to=to)
@@ -423,16 +535,17 @@ def dicom_get():
 
         def run():
             ok, msg = c_get(
-                _local_ae(), d["host"], int(d["port"]), d["ae_title"],
+                calling, d["host"], int(d["port"]), d["ae_title"],
                 ds, save_dir, d.get("query_model", "STUDY"),
                 callback=on_progress, tls=_dicom_tls())
+            _audit("dicom.c_get", ip=ip, user=user,
+                   detail={"ae_title": d["ae_title"], "host": d["host"], "calling_ae": calling,
+                           "study_uid": d.get("study_uid"), "save_dir": save_dir},
+                   result="ok" if ok else "error", error=None if ok else msg)
             _log("cfind", msg, "ok" if ok else "err", to=to)
             update_job(job_id, state="completed" if ok else "error", message=msg)
 
         threading.Thread(target=run, daemon=True).start()
-        _audit("dicom.c_get", ip=_req_ip(), user=_req_user(),
-               detail={"ae_title": d["ae_title"], "study_uid": d.get("study_uid"),
-                       "save_dir": save_dir})
         return jsonify({"ok": True, "message": "C-GET started", "job_id": job_id})
     except Exception as e:
         logger.exception("C-GET setup error")
@@ -453,6 +566,9 @@ def dicom_store():
     except (ValueError, TypeError):
         return jsonify({"ok": False, "message": "Invalid port value"}), 400
     files = request.files.getlist("files[]")
+    calling, calling_error = calling_ae_from(request.form)
+    if calling_error:
+        return jsonify({"ok": False, "message": calling_error}), 400
     if not host or not ae_title:
         return jsonify({"ok": False, "message": "Missing required fields: host, ae_title"}), 400
     if not files:
@@ -468,6 +584,7 @@ def dicom_store():
 
     to = _client_room()
     job_id = create_job("cstore")
+    ip, user = _req_ip(), _req_user()
 
     def on_progress(m):
         _log("cstore", m, to=to)
@@ -476,8 +593,12 @@ def dicom_store():
     def run():
         try:
             from dicom.operations import c_store
-            ok, msg = c_store(_local_ae(), host, port, ae_title, paths,
+            ok, msg = c_store(calling, host, port, ae_title, paths,
                               callback=on_progress, tls=_dicom_tls())
+            _audit("dicom.c_store", ip=ip, user=user,
+                   detail={"ae_title": ae_title, "host": host, "port": port,
+                           "calling_ae": calling, "files": len(paths)},
+                   result="ok" if ok else "error", error=None if ok else msg)
             _log("cstore", msg, "ok" if ok else "err", to=to)
             update_job(job_id, state="completed" if ok else "error", message=msg)
         except Exception as e:
@@ -535,7 +656,7 @@ def dicom_dmwl():
         sps.ScheduledProcedureStepID          = ""
         ds.ScheduledProcedureStepSequence = Sequence([sps])
 
-        calling_ae = d.get("calling_aet", "").strip() or _local_ae()
+        calling_ae = _calling_ae(d)
 
         to = _client_room()
         ok, results, msg = dmwl_find(
@@ -563,6 +684,7 @@ def dicom_dmwl():
             })
         _audit("dicom.dmwl", ip=_req_ip(), user=_req_user(),
                detail={"ae_title": d["ae_title"], "host": d["host"], "port": d["port"],
+                       "calling_ae": calling_ae,
                        "criteria": query_criteria(d, ("patient_id", "patient_name", "accession",
                                                       "modality", "station_aet", "study_date")),
                        "results": len(rows), "patient_ids": patient_ids(rows)},
@@ -612,10 +734,11 @@ def dicom_commit():
             return jsonify({"ok": False, "message": "No valid UIDs provided"}), 400
 
         to = _client_room()
+        calling = _calling_ae(d)
 
         def run():
             ok, msg = storage_commit(
-                {"ae_title": _local_ae()}, d["host"], int(d["port"]), d["ae_title"],
+                {"ae_title": calling}, d["host"], int(d["port"]), d["ae_title"],
                 uid_pairs, callback=lambda m: _log("commit", m, to=to), tls=_dicom_tls())
             _log("commit", msg, "ok" if ok else "err", to=to)
 
@@ -640,10 +763,11 @@ def dicom_iocm():
         sop_instances = [(d.get("sop_class_uid", ""), d.get("sop_inst_uid", ""))]
 
         to = _client_room()
+        calling = _calling_ae(d)
 
         def run():
             ok, msg = iocm_send_delete_notification(
-                _local_ae(), d["host"], int(d["port"]), d["ae_title"],
+                calling, d["host"], int(d["port"]), d["ae_title"],
                 d.get("study_uid", ""), sop_instances, tls=_dicom_tls())
             _log("iocm", msg, "ok" if ok else "err", to=to)
 
@@ -826,57 +950,42 @@ def dicom_dicomdir_generate():
 def dicom_anonymize():
     """Accept uploaded DICOM files, anonymise them, and return a ZIP."""
     import zipfile
-    import pydicom
 
     files = request.files.getlist("files[]")
     if not files:
         return jsonify({"ok": False, "error": "No files provided."}), 400
 
-    profile        = request.form.get("profile",      "basic")
-    repl_name      = request.form.get("patient_name", "Anonymous")
-    repl_id        = request.form.get("patient_id",   "ANON")
-    phi_tags       = _phi_tags_from_form(request.form)
-    # Both default to on: private tags often carry identifiers, and original
-    # UIDs link the result back to the source study.
-    remove_private = _anon_flag(request.form, "remove_private", default=True)
-    new_uids       = _anon_flag(request.form, "new_uids", default=True)
-    uid_maps = {"study": {}, "series": {}, "instance": {}} if new_uids else None
-
+    anon = _Anonymizer(request.form)
     zip_buf = io.BytesIO(); count = 0
-    errors: list[str] = []; warnings: list[str] = []
     with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for f in files:
-            try:
-                ds = pydicom.dcmread(io.BytesIO(f.read()))
-                file_warnings = _anonymize_dataset(
-                    ds, phi_tags, repl_name, repl_id,
-                    remove_private=remove_private, uid_maps=uid_maps)
-                warnings.extend(f"{f.filename or '?'}: {w}" for w in file_warnings)
-                out = io.BytesIO()
-                save_dataset(ds, out)
-                out.seek(0)
-                fname = f.filename if f.filename else f"anon_{count}.dcm"
-                zf.writestr(fname, out.read())
-                count += 1
-            except Exception as exc:
-                errors.append(f"{f.filename or '?'}: {exc}")
-        if warnings:
-            zf.writestr("ANONYMIZATION_WARNINGS.txt",
-                        "The following files need manual review:\n\n"
-                        + "\n".join(warnings) + "\n")
-
-    if count == 0:
-        return jsonify({"ok": False,
-                        "error": "No files could be anonymised. " + "; ".join(errors)}), 400
+            data = anon.process(f)
+            if data is None:
+                continue
+            zf.writestr(f.filename or f"anon_{count}.dcm", data)
+            count += 1
+        report = ""
+        if anon.errors:
+            report += ("The following files are NOT in this archive:\n\n"
+                       + "\n".join(anon.errors) + "\n\n")
+        if anon.warnings:
+            report += ("The following files need manual review:\n\n"
+                       + "\n".join(anon.warnings) + "\n")
+        if report:
+            zf.writestr("ANONYMIZATION_WARNINGS.txt", report)
 
     _audit("dicom.anonymize", ip=_req_ip(), user=_req_user(),
-           detail={"profile": profile, "count": count,
-                   "remove_private": remove_private, "new_uids": new_uids,
-                   "warnings": len(warnings)})
+           detail={"count": count, **anon.audit_detail()},
+           result="ok" if count else "error")
+    if count == 0:
+        return jsonify({"ok": False,
+                        "error": "No files could be anonymised. " + "; ".join(anon.errors)}), 400
+
     zip_buf.seek(0)
     resp = send_file(zip_buf, mimetype="application/zip",
                      as_attachment=True, download_name=f"anonymised_{count}_files.zip")
-    resp.headers["X-Anonymize-Warnings"] = str(len(warnings))
+    resp.headers["X-Anonymize-Warnings"] = str(len(anon.warnings))
+    resp.headers["X-Anonymize-Failed"] = str(len(anon.errors))
     return resp
 
 
@@ -1000,59 +1109,48 @@ def kos_create():
 @bp.route("/api/dicom/anonymize-and-store", methods=["POST"])
 @require_login
 def dicom_anonymize_and_store():
-    """Anonymise a single DICOM file and immediately C-STORE it to a remote AE."""
-    import pydicom
-
+    """Anonymise DICOM files and immediately C-STORE them to a remote AE."""
     files = request.files.getlist("files[]")
     if not files:
         return jsonify({"ok": False, "error": "No files provided."}), 400
 
-    d = {k: request.form.get(k, "") for k in ("host", "port", "ae_title")}
+    d = {k: request.form.get(k, "") for k in ("host", "port", "ae_title", "calling_ae")}
     err = _require_dicom_fields(d)
     if err:
         return err
 
-    profile        = request.form.get("profile",      "basic")
-    repl_name      = request.form.get("patient_name", "Anonymous")
-    repl_id        = request.form.get("patient_id",   "ANON")
-    phi_tags       = _phi_tags_from_form(request.form)
-    remove_private = _anon_flag(request.form, "remove_private", default=True)
-    new_uids       = _anon_flag(request.form, "new_uids", default=True)
-    uid_maps = {"study": {}, "series": {}, "instance": {}} if new_uids else None
-
     from dicom.operations import c_store
-    sent = 0
-    errors: list[str] = []
-    warnings: list[str] = []
+    anon = _Anonymizer(request.form)
+    sent: list[str] = []
+    message = ""
     with tempfile.TemporaryDirectory() as tmpdir:
         paths = []
         for f in files:
-            try:
-                ds = pydicom.dcmread(io.BytesIO(f.read()))
-                file_warnings = _anonymize_dataset(
-                    ds, phi_tags, repl_name, repl_id,
-                    remove_private=remove_private, uid_maps=uid_maps)
-                warnings.extend(f"{f.filename or '?'}: {w}" for w in file_warnings)
-                fpath = _upload_path(tmpdir, f.filename, len(paths), f"anon_{len(paths)}.dcm")
-                save_dataset(ds, fpath)
-                paths.append(fpath)
-            except Exception as exc:
-                errors.append(f"{f.filename or '?'}: {exc}")
+            data = anon.process(f)
+            if data is None:
+                continue
+            fpath = _upload_path(tmpdir, f.filename, len(paths), f"anon_{len(paths)}.dcm")
+            with open(fpath, "wb") as fh:
+                fh.write(data)
+            paths.append(fpath)
         if paths:
-            ok, msg = c_store(_local_ae(), d["host"], int(d["port"]), d["ae_title"], paths,
-                              tls=_dicom_tls())
-            if ok:
-                sent = len(paths)
-            else:
-                errors.append(msg)
+            ok, message = c_store(
+                _calling_ae(d), d["host"], int(d["port"]), d["ae_title"], paths,
+                tls=_dicom_tls(),
+                file_result=lambda path, stored, detail: sent.append(path) if stored else None)
+            if not ok:
+                anon.errors.append(message)
 
+    complete = len(sent) == len(files)
     _audit("dicom.anonymize_and_store", ip=_req_ip(), user=_req_user(),
-           detail={"ae_title": d["ae_title"], "sent": sent, "profile": profile,
-                   "remove_private": remove_private, "new_uids": new_uids,
-                   "warnings": len(warnings)})
-    return jsonify({"ok": sent > 0,
-                    "message": f"Sent {sent} file(s)." if sent > 0 else "; ".join(errors),
-                    "warnings": warnings})
+           detail={"ae_title": d["ae_title"], "calling_ae": _calling_ae(d),
+                   "sent": len(sent), **anon.audit_detail()},
+           result="ok" if complete else "error")
+    text = f"Sent {len(sent)} of {len(files)} file(s)."
+    if anon.errors:
+        text += " " + "; ".join(anon.errors)
+    return jsonify({"ok": complete, "message": text, "sent": len(sent),
+                    "warnings": anon.warnings, "errors": anon.errors})
 
 
 # ── DICOM Tag Editor ──────────────────────────────────────────────────────────
@@ -1113,7 +1211,7 @@ def dicom_edit_and_store():
     f = request.files.get("file")
     if not f:
         return jsonify({"ok": False, "error": "No file provided."}), 400
-    d = {k: request.form.get(k, "") for k in ("host", "port", "ae_title")}
+    d = {k: request.form.get(k, "") for k in ("host", "port", "ae_title", "calling_ae")}
     err = _require_dicom_fields(d)
     if err:
         return err
@@ -1129,7 +1227,7 @@ def dicom_edit_and_store():
             save_dataset(ds, fpath)
             from dicom.operations import c_store
             ok, msg = c_store(
-                _local_ae(), d["host"], int(d["port"]), d["ae_title"], [fpath],
+                _calling_ae(d), d["host"], int(d["port"]), d["ae_title"], [fpath],
                 tls=_dicom_tls()
             )
         _audit("dicom.edit_and_store", ip=_req_ip(), user=_req_user(),
@@ -1246,10 +1344,12 @@ def anon_profiles_save():
     if not isinstance(tags, list):
         return jsonify({"ok": False, "error": "'tags' must be a list."}), 400
     profiles = _load_anon_profiles()
+    before = profiles.get(name, {})
     profiles[name] = {"name": name, "tags": tags}
     _save_anon_profiles(profiles)
     _audit("dicom.anon_profile.save", ip=_req_ip(), user=_req_user(),
-           detail={"name": name, "tag_count": len(tags)})
+           detail={"name": name, "tag_count": len(tags),
+                   "changes": _changes(before, profiles[name])})
     return jsonify({"ok": True})
 
 

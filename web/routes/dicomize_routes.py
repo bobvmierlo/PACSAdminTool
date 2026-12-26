@@ -10,7 +10,7 @@ from flask import Blueprint, jsonify, request, send_file
 
 import web.context as ctx
 from web.audit import log as _audit
-from web.helpers import _local_ae, _req_ip, _req_user
+from web.helpers import _dicom_tls, _local_ae, _req_ip, _req_user
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +97,7 @@ def _store_bytes(dicom_bytes: bytes, sop_instance_uid: str) -> tuple:
             remote_port    = port_int,
             remote_ae_title = ae,
             dicom_paths    = [tmp],
+            tls            = _dicom_tls(),
         )
         return ok, msg
     except Exception as exc:
@@ -510,6 +511,7 @@ def dicomize_check_duplicate():
             remote_ae_title = ae_title,
             query_dataset   = ds,
             query_model     = "STUDY",
+            tls             = _dicom_tls(),
         )
         return jsonify({"ok": ok, "exists": len(results) > 0,
                         "count": len(results), "message": msg})

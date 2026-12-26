@@ -188,6 +188,129 @@ def _associate(ae, host: str, port: int, ae_title: str,
     return ae.associate(host, port, ae_title=ae_title, **kwargs)
 
 
+def classify_connect_failure(assoc) -> tuple[str, str]:
+    """Why an association was not established: ``(kind, detail)``.
+
+    kind is "rejected" (the peer answered with a refusal; detail is its
+    reason), "no_contexts" (accepted, but none of the services we asked for)
+    or "unreachable" (nobody answered as a DICOM node).
+    """
+    answer = getattr(getattr(assoc, "acceptor", None), "primitive", None)
+    if getattr(assoc, "is_rejected", False) and answer is not None:
+        try:
+            return "rejected", str(answer.reason_str)
+        except Exception:
+            return "rejected", ""
+    if getattr(assoc, "rejected_contexts", None):
+        return "no_contexts", ""
+    return "unreachable", ""
+
+
+def connect_failure_message(assoc, local_ae_title: str, remote_ae_title: str,
+                            remote_host: str, remote_port: int) -> str:
+    """One plain sentence on why the association failed."""
+    kind, detail = classify_connect_failure(assoc)
+    where = f"{remote_host}:{remote_port}"
+    if kind == "rejected":
+        low = detail.lower()
+        if "calling" in low:
+            return (f"Association rejected: '{remote_ae_title}' does not know the calling "
+                    f"AE title '{local_ae_title}'. Have it added on the other system.")
+        if "called" in low:
+            return (f"Association rejected: {where} does not use the AE title "
+                    f"'{remote_ae_title}'. Check the AE title.")
+        return (f"Association rejected by '{remote_ae_title}'"
+                f"{': ' + detail if detail else ''}.")
+    if kind == "no_contexts":
+        return (f"'{remote_ae_title}' accepted the connection but does not offer this "
+                f"service to '{local_ae_title}'.")
+    return (f"No connection to {where}: nothing answered as a DICOM node. "
+            f"Check the host, port, firewall and whether TLS is expected.")
+
+
+# C-FIND / C-MOVE / C-GET final statuses worth explaining (PS3.4 Annex C).
+_STATUS_TEXT = {
+    0x0122: "SOP class not supported",
+    0x0124: "not authorised",
+    0x0211: "unrecognised operation",
+    0xA700: "out of resources",
+    0xA701: "out of resources: cannot count the matches",
+    0xA702: "out of resources: cannot carry out the transfers",
+    0xA801: "move destination unknown",
+    0xA900: "the query does not match the SOP class",
+    0xFE00: "cancelled",
+}
+
+
+def describe_status(code: int, dataset=None) -> str:
+    """"0xA700 (out of resources) — <ErrorComment from the peer>"."""
+    text = f"0x{code:04X}"
+    meaning = _STATUS_TEXT.get(code)
+    if meaning is None and 0xC000 <= code <= 0xCFFF:
+        meaning = "unable to process"
+    if meaning:
+        text += f" ({meaning})"
+    comment = str(getattr(dataset, "ErrorComment", "") or "").strip()
+    if comment:
+        text += f": {comment}"
+    return text
+
+
+_NO_ANSWER = "no final answer: the other side stopped responding or closed the connection"
+
+
+def _collect_matches(assoc, query_dataset, sop, on_response=None) -> tuple[list, str]:
+    """Run a C-FIND; returns (matches, error). *error* is "" on success.
+
+    The final status decides: a query that ended in a failure status, or
+    without any final status, is not a complete answer — reporting it as
+    "0 results" would send people looking in the wrong place.
+    """
+    results: list = []
+    error = _NO_ANSWER
+    for status, identifier in assoc.send_c_find(query_dataset, sop):
+        code = status.Status if status and "Status" in status else None
+        if on_response:
+            on_response(code, identifier)
+        if identifier:
+            results.append(identifier)
+        if code is None:
+            error = _NO_ANSWER
+        elif code in (0xFF00, 0xFF01):
+            continue
+        elif code == 0x0000 or (code & 0xF000) == 0xB000:
+            error = ""
+        else:
+            error = describe_status(code, status)
+    return results, error
+
+
+class _SubOperations:
+    """Tallies the sub-operations of a C-MOVE or C-GET from its responses."""
+
+    def __init__(self):
+        self.completed = self.failed = self.warning = 0
+        self.final: Optional[int] = None
+        self.error = _NO_ANSWER
+
+    def add(self, status) -> Optional[int]:
+        """Process one response; returns its status code (None = no answer)."""
+        code = status.Status if status and "Status" in status else None
+        if code is None:
+            self.final, self.error = None, _NO_ANSWER
+            return None
+        for attr, kw in (("completed", "NumberOfCompletedSuboperations"),
+                         ("failed", "NumberOfFailedSuboperations"),
+                         ("warning", "NumberOfWarningSuboperations")):
+            value = getattr(status, kw, None)
+            if value is not None:
+                setattr(self, attr, int(value))
+        if code not in (0xFF00, 0xFF01):
+            self.final = code
+            self.error = "" if code in (0x0000, 0xB000) else describe_status(code, status)
+        return code
+
+
 # ---------------------------------------------------------------------------
 # C-ECHO (Verification)
 # ---------------------------------------------------------------------------
@@ -204,8 +327,10 @@ def c_echo(local_ae_title: str, remote_host: str, remote_port: int,
         assoc.release()
         if status and status.Status == 0x0000:
             return True, "C-ECHO succeeded (Status 0x0000)"
-        return False, f"C-ECHO failed: Status={status.Status if status else 'None'}"
-    return False, f"Association rejected/failed: {assoc.result_str if hasattr(assoc,'result_str') else 'unknown'}"
+        return False, ("C-ECHO failed: " +
+                       (describe_status(status.Status, status) if status else _NO_ANSWER))
+    return False, connect_failure_message(assoc, local_ae_title, remote_ae_title,
+                                          remote_host, remote_port)
 
 
 # ---------------------------------------------------------------------------
@@ -232,19 +357,18 @@ def c_find(local_ae_title: str, remote_host: str, remote_port: int,
     assoc = _associate(ae, remote_host, remote_port, remote_ae_title, tls)
     results = []
     if assoc.is_established:
-        responses = assoc.send_c_find(query_dataset, sop)
-        for status, identifier in responses:
-            if status and status.Status in (0xFF00, 0xFF01):
-                if identifier:
-                    results.append(identifier)
-            elif status and status.Status == 0x0000:
-                pass  # Final success status
-            else:
-                msg = f"C-FIND warning/failure status: 0x{status.Status:04X}" if status else "No status"
-                logger.warning(msg)
-        assoc.release()
+        try:
+            results, error = _collect_matches(assoc, query_dataset, sop)
+        finally:
+            if assoc.is_established:
+                assoc.release()
+        if error:
+            logger.warning("C-FIND failed: %s", error)
+            got = f" {len(results)} result(s) received before that." if results else ""
+            return False, results, f"C-FIND failed: {error}.{got}"
         return True, results, f"C-FIND complete. {len(results)} result(s)."
-    return False, [], "Failed to establish association."
+    return False, [], connect_failure_message(assoc, local_ae_title, remote_ae_title,
+                                              remote_host, remote_port)
 
 
 # ---------------------------------------------------------------------------
@@ -270,42 +394,32 @@ def c_move(local_ae_title: str, remote_host: str, remote_port: int,
     ae.add_requested_context(sop)
     assoc = _associate(ae, remote_host, remote_port, remote_ae_title, tls)
     if assoc.is_established:
-        responses = assoc.send_c_move(query_dataset, move_destination, sop)
-        completed = 0
-        failed    = 0
-        warning   = 0
-        for status, identifier in responses:
-            if status:
-                s = status.Status
-                if s in (0xFF00, 0xFF01):
-                    # Pending — sub-operations still in progress
-                    if callback:
-                        callback(f"C-MOVE pending… (completed so far: {completed})")
-                elif s == 0x0000:
-                    # Final success
-                    pass
-                elif s == 0xB000:
-                    # Partial success — some sub-ops failed
-                    # Extract counts from the status dataset if available
-                    comp = getattr(status, 'NumberOfCompletedSuboperations', None)
-                    fail = getattr(status, 'NumberOfFailedSuboperations', None)
-                    warn = getattr(status, 'NumberOfWarningSuboperations', None)
-                    if comp is not None: completed = int(comp)
-                    if fail is not None: failed    = int(fail)
-                    if warn is not None: warning   = int(warn)
-                    if callback:
-                        callback(f"C-MOVE partial: completed={completed} failed={failed} warning={warning}")
-                else:
-                    failed += 1
-                    logger.warning(f"C-MOVE sub-op status: 0x{s:04X}")
-                    if callback:
-                        callback(f"C-MOVE sub-op failed: 0x{s:04X}")
-        assoc.release()
-        if failed:
-            return True, (f"C-MOVE done — completed: {completed}, failed: {failed}, warning: {warning}. "
-                          f"Failed instances may be unsupported SOP classes on the destination SCP.")
-        return True, f"C-MOVE done — completed: {completed}, warning: {warning}."
-    return False, "Failed to establish association."
+        ops = _SubOperations()
+        try:
+            for status, _ in assoc.send_c_move(query_dataset, move_destination, sop):
+                code = ops.add(status)
+                if not callback:
+                    continue
+                if code in (0xFF00, 0xFF01):
+                    callback(f"C-MOVE pending… (completed so far: {ops.completed})")
+                elif code == 0xB000:
+                    callback(f"C-MOVE partial: completed={ops.completed} "
+                             f"failed={ops.failed} warning={ops.warning}")
+        finally:
+            if assoc.is_established:
+                assoc.release()
+        counts = f"completed: {ops.completed}, failed: {ops.failed}, warning: {ops.warning}"
+        if ops.error:
+            logger.warning("C-MOVE failed: %s", ops.error)
+            hint = (f" Have '{move_destination}' added as a destination on "
+                    f"'{remote_ae_title}'." if ops.final == 0xA801 else "")
+            return False, f"C-MOVE failed: {ops.error}. {counts}.{hint}"
+        if ops.failed:
+            return False, (f"C-MOVE incomplete — {counts}. "
+                           f"Failed instances may be unsupported SOP classes on the destination SCP.")
+        return True, f"C-MOVE done — completed: {ops.completed}, warning: {ops.warning}."
+    return False, connect_failure_message(assoc, local_ae_title, remote_ae_title,
+                                          remote_host, remote_port)
 
 
 # ---------------------------------------------------------------------------
@@ -416,40 +530,30 @@ def c_get(local_ae_title: str, remote_host: str, remote_port: int,
                        evt_handlers=[(evt.EVT_C_STORE, handle_store)],
                        ext_neg=roles or None)
     if not assoc.is_established:
-        return False, "Failed to establish association."
+        return False, connect_failure_message(assoc, local_ae_title, remote_ae_title,
+                                              remote_host, remote_port)
 
-    responses = assoc.send_c_get(query_dataset, get_sop)
-    completed = 0
-    failed    = 0
-    warning   = 0
-    for status, identifier in responses:
-        if status:
-            s = status.Status
-            if s in (0xFF00, 0xFF01):
-                if callback:
-                    callback(f"C-GET pending… (received so far: {len(received)})")
-            elif s == 0x0000:
-                pass  # Final success
-            elif s == 0xB000:
-                comp = getattr(status, "NumberOfCompletedSuboperations", None)
-                fail = getattr(status, "NumberOfFailedSuboperations",    None)
-                warn = getattr(status, "NumberOfWarningSuboperations",   None)
-                if comp is not None: completed = int(comp)
-                if fail is not None: failed    = int(fail)
-                if warn is not None: warning   = int(warn)
-                if callback:
-                    callback(f"C-GET partial: completed={completed} "
-                             f"failed={failed} warning={warning}")
-            else:
-                failed += 1
-                logger.warning("C-GET sub-op status: 0x%04X", s)
-                if callback:
-                    callback(f"C-GET sub-op failed: 0x{s:04X}")
-    assoc.release()
-    if failed:
-        return True, (f"C-GET done — received: {len(received)}, "
-                      f"failed: {failed}, warning: {warning}. "
-                      f"Files saved to: {storage_dir}")
+    ops = _SubOperations()
+    try:
+        for status, _ in assoc.send_c_get(query_dataset, get_sop):
+            code = ops.add(status)
+            if not callback:
+                continue
+            if code in (0xFF00, 0xFF01):
+                callback(f"C-GET pending… (received so far: {len(received)})")
+            elif code == 0xB000:
+                callback(f"C-GET partial: completed={ops.completed} "
+                         f"failed={ops.failed} warning={ops.warning}")
+    finally:
+        if assoc.is_established:
+            assoc.release()
+    where = f" Files saved to: {storage_dir}" if received else ""
+    if ops.error:
+        logger.warning("C-GET failed: %s", ops.error)
+        return False, f"C-GET failed: {ops.error}. Received: {len(received)}.{where}"
+    if ops.failed:
+        return False, (f"C-GET incomplete — received: {len(received)}, "
+                       f"failed: {ops.failed}, warning: {ops.warning}.{where}")
     return True, (f"C-GET done — {len(received)} file(s) received. "
                   f"Saved to: {storage_dir}")
 
@@ -545,7 +649,8 @@ def c_store(local_ae_title: str, remote_host: str, remote_port: int,
 
     assoc = _associate(ae, remote_host, remote_port, remote_ae_title, tls)
     if not assoc.is_established:
-        return False, "Failed to establish association."
+        return False, connect_failure_message(assoc, local_ae_title, remote_ae_title,
+                                              remote_host, remote_port)
 
     succeeded = 0
     failed = 0
@@ -587,7 +692,11 @@ def c_store(local_ae_title: str, remote_host: str, remote_port: int,
 
     if assoc.is_established:
         assoc.release()
-    return True, f"C-STORE done. Success: {succeeded}, Failed: {failed}"
+    not_sent = len(dicom_paths) - succeeded - failed
+    message = f"C-STORE done. Success: {succeeded}, Failed: {failed}"
+    if not_sent:
+        message += f", Not sent: {not_sent} (connection lost)"
+    return failed == 0 and not_sent == 0, message
 
 
 # ---------------------------------------------------------------------------
@@ -657,42 +766,43 @@ def dmwl_find(local_ae_title: str, remote_host: str, remote_port: int,
     assoc = _associate(ae, remote_host, remote_port, remote_ae_title, tls)
 
     if not assoc.is_established:
-        msg = "Failed to establish association."
+        msg = connect_failure_message(assoc, local_ae_title, remote_ae_title,
+                                      remote_host, remote_port)
         _dbg(f"ERROR: {msg}")
         return False, [], msg
 
-    results = []
+    def _log_response(code, identifier):
+        status_hex = f"0x{code:04X}" if code is not None else "None"
+        if identifier:
+            _dbg(f"  Response status={status_hex}  → got identifier with "
+                 f"PatientID={getattr(identifier, 'PatientID', '?')!r}")
+            # Raw PatientName as received (before charset decoding) plus the
+            # declared character set, to help diagnose encoding issues.
+            pname = getattr(identifier, "PatientName", None)
+            raw_name = getattr(pname, "original_string", None)
+            _dbg(f"    PatientName={str(pname)!r}  original_string={raw_name!r}")
+            _dbg(f"    Charset: {_describe_charset(identifier, raw_name)}")
+        else:
+            _dbg(f"  Response status={status_hex}  → no identifier"
+                 f"{'  (final/success)' if code == 0x0000 else ''}")
+
+    results: list = []
     try:
-        responses = assoc.send_c_find(query_dataset, ModalityWorklistInformationFind)
-        for status, identifier in responses:
-            status_val = status.Status if status else None
-            status_hex = f"0x{status_val:04X}" if status_val is not None else "None"
-
-            # 0xFF00 = Pending (more results coming)
-            # 0xFF01 = Pending (optional match, some PACS use this)
-            # 0x0000 = Success / final — a few PACS embed the last result here
-            # We accept any status that came with an identifier, so we never
-            # silently drop a result just because the status code is unexpected.
-            if identifier:
-                _dbg(f"  Response status={status_hex}  → got identifier with "
-                     f"PatientID={getattr(identifier, 'PatientID', '?')!r}")
-                # Raw PatientName as received (before charset decoding) plus the
-                # declared character set, to help diagnose encoding issues.
-                pname = getattr(identifier, "PatientName", None)
-                raw_name = getattr(pname, "original_string", None)
-                _dbg(f"    PatientName={str(pname)!r}  original_string={raw_name!r}")
-                _dbg(f"    Charset: {_describe_charset(identifier, raw_name)}")
-                results.append(identifier)
-            else:
-                _dbg(f"  Response status={status_hex}  → no identifier"
-                     f"{'  (final/success)' if status_val == 0x0000 else ''}")
-
+        # Any response that carries an identifier counts as a result, whatever
+        # its status: a few systems put the last item in the final response.
+        results, error = _collect_matches(assoc, query_dataset,
+                                          ModalityWorklistInformationFind, _log_response)
     except Exception as e:
-        _dbg(f"ERROR during C-FIND responses: {e}")
         logger.exception("DMWL C-FIND exception")
+        error = str(e) or type(e).__name__
 
-    assoc.release()
+    if assoc.is_established:
+        assoc.release()
     _dbg(f"Association released.  Total results collected: {len(results)}")
+    if error:
+        _dbg(f"ERROR: {error}")
+        got = f" {len(results)} item(s) received before that." if results else ""
+        return False, results, f"DMWL query failed: {error}.{got}"
     return True, results, f"DMWL query complete. {len(results)} worklist item(s)."
 
 
@@ -754,7 +864,8 @@ def storage_commitment_request(local_ae_title: str, remote_host: str,
     assoc = _associate(ae, remote_host, remote_port, remote_ae_title, tls,
                        evt_handlers=handlers)
     if not assoc.is_established:
-        return False, "Failed to establish association."
+        return False, connect_failure_message(assoc, local_ae_title, remote_ae_title,
+                                              remote_host, remote_port)
 
     try:
         status, resp_ds = assoc.send_n_action(
@@ -812,7 +923,8 @@ def iocm_send_delete_notification(local_ae_title: str, remote_host: str,
     ae.add_requested_context(IAN_SOP)
     assoc = _associate(ae, remote_host, remote_port, remote_ae_title, tls)
     if not assoc.is_established:
-        return False, "Failed to establish association."
+        return False, connect_failure_message(assoc, local_ae_title, remote_ae_title,
+                                              remote_host, remote_port)
     try:
         status, _ = assoc.send_n_create(ds, IAN_SOP, generate_uid())
         assoc.release()

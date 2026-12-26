@@ -39,6 +39,7 @@ from .operations import (
     _associate,
     _make_ae,
     check_available,
+    classify_connect_failure,
     is_encapsulated_syntax,
 )
 from .validator import SEV_ERROR as _VAL_ERROR, _valid_uid, validate_dicom
@@ -176,12 +177,8 @@ def _open(ae, server: dict, tls, timeout: Optional[int] = None, **kwargs):
     assoc = _associate(ae, server["host"], int(server["port"]), server["ae_title"], tls, **kwargs)
     if assoc.is_established:
         return assoc
-    answer = assoc.acceptor.primitive
-    if assoc.is_rejected:
-        raise _ConnectError("rejected", getattr(answer, "reason_str", ""), assoc)
-    if assoc.rejected_contexts:
-        raise _ConnectError("no_contexts", "", assoc)
-    raise _ConnectError("unreachable", "", assoc)
+    kind, detail = classify_connect_failure(assoc)
+    raise _ConnectError(kind, detail, assoc)
 
 
 def _release(assoc) -> None:
@@ -547,9 +544,11 @@ class StudyDiagnosis:
                  accession: str = "", method: str = "get",
                  target: Optional[dict] = None, reference: Optional[dict] = None,
                  tls: Optional[dict] = None, receiver: Optional[Callable] = None,
-                 progress: Optional[Callable] = None):
+                 progress: Optional[Callable] = None,
+                 calling_ae: Optional[str] = None):
         check_available()
-        self.local_ae = local_ae
+        self.local_ae = local_ae                 # C-MOVE destination: ourselves
+        self.calling_ae = calling_ae or local_ae  # who we say we are
         self.source = source
         self.study_uid = study_uid.strip()
         self.accession = accession.strip()
@@ -643,7 +642,7 @@ class StudyDiagnosis:
 
     def _query(self, server: dict, study_uid: str, accession: str = "") -> dict:
         """Full inventory of one study on *server*."""
-        ae = _make_ae(self.local_ae)
+        ae = _make_ae(self.calling_ae)
         ae.add_requested_context(_FIND)
         assoc = self._assoc = _open(ae, server, self.tls)
         out = {"study": None, "matches": 0, "series": {}, "instances": {},
@@ -796,7 +795,7 @@ class StudyDiagnosis:
         return ds
 
     def _open_retrieve(self, sink: _Sink, timeout: int):
-        ae = _make_ae(self.local_ae)
+        ae = _make_ae(self.calling_ae)
         if self.method == "move":
             ae.add_requested_context(_MOVE)
             self._assoc = _open(ae, self.source, self.tls, timeout)
@@ -1164,7 +1163,7 @@ class StudyDiagnosis:
         accepted: set[tuple[str, str]] = set()
         step = MAX_REQUESTED_CONTEXTS - 1
         for i in range(0, len(wanted), step):
-            ae = _make_ae(self.local_ae)
+            ae = _make_ae(self.calling_ae)
             ae.add_requested_context(Verification)
             for sop, ts in wanted[i:i + step]:
                 ae.add_requested_context(sop, ts)
@@ -1197,7 +1196,7 @@ class StudyDiagnosis:
             accepted = self._negotiate(list(dict.fromkeys(wanted)))
         except _ConnectError as exc:
             self._check_cancel()
-            self._add("target_" + exc.kind, WARNING, detail=exc.detail, local=self.local_ae,
+            self._add("target_" + exc.kind, WARNING, detail=exc.detail, local=self.calling_ae,
                       **self._server(self.target))
             return
         refused, convert, stuck = Counter(), Counter(), Counter()

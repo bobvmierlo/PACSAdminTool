@@ -539,6 +539,56 @@ class TestRelayEndToEnd:
         rt._wake_export.set()
         assert _wait(lambda: len(_received(relay_env["pacs_dir"])) == 1), relay_env["logs"]
 
+    def test_patient_in_a_kept_description_is_masked(self, relay_env, tmp_path):
+        mgr = relay_env["mgr"]
+        p = self._pipeline(mgr, keep_descriptions=True)
+        _send([make_ds(series_description="Thorax John Doe PAT001")], p["port"], tmp_path)
+        assert _wait(lambda: len(_received(relay_env["pacs_dir"])) == 1), relay_env["logs"]
+        out = pydicom.dcmread(_received(relay_env["pacs_dir"])[0])
+        assert out.SeriesDescription == "Thorax *** ***"
+        warned = [m for lvl, m in relay_env["logs"] if lvl == "warn"]
+        assert any("SeriesDescription" in m and "Doe" not in m for m in warned)
+
+    def test_leak_is_quarantined_and_not_sent(self, relay_env, tmp_path):
+        mgr = relay_env["mgr"]
+        p = self._pipeline(mgr, keep_tags=["(0042,0011)"])
+        ds = make_ds(patient_id="PAT00123")
+        ds.EncapsulatedDocument = b"report of PAT00123 "
+        _send([ds], p["port"], tmp_path)
+        rt = mgr.pipelines[p["id"]]
+        assert _wait(lambda: len(rt.list_quarantine()) == 1), relay_env["logs"]
+        item = rt.list_quarantine()[0]
+        assert item["stage"] == "leak" and "EncapsulatedDocument" in item["reason"]
+        assert "PAT00123" not in item["reason"]
+        assert _received(relay_env["pacs_dir"]) == []
+        assert rt.queue_sizes()["outgoing"] == 0
+
+    def test_partly_refused_batch_is_not_sent_twice(self, relay_env, tmp_path, monkeypatch):
+        """Accepted objects leave the outbox even when others are refused."""
+        mgr = relay_env["mgr"]
+        monkeypatch.setattr("dicom.relay._MAX_SEND_ATTEMPTS", 1)
+        import dicom.operations as ops
+        real, calls = ops.c_store, []
+
+        def flaky(*args, file_result=None, **kw):
+            paths = args[4]
+            calls.append(len(paths))
+            ok, msg = real(*args[:4], paths[:1], file_result=file_result, **kw)
+            for path in paths[1:]:
+                file_result(path, False, "status 0xC000")
+            return False, msg
+        p = self._pipeline(mgr)
+        rt = mgr.pipelines[p["id"]]
+        rt._backoff_until = time.time() + 60          # collect first, send together
+        _send([make_ds(sop_uid=f"1.2.826.0.1.3680043.2.1.1.{i}") for i in (1, 2)],
+              p["port"], tmp_path)
+        assert _wait(lambda: rt.queue_sizes()["outgoing"] == 2)
+        monkeypatch.setattr(ops, "c_store", flaky)
+        rt._backoff_until = 0
+        assert _wait(lambda: rt.queue_sizes()["outgoing"] == 0), relay_env["logs"]
+        assert calls == [2] and rt.stats.sent == 1
+        assert [q["stage"] for q in rt.list_quarantine()] == ["send"]
+
     def test_validation(self, relay_env):
         mgr = relay_env["mgr"]
         p = self._pipeline(mgr)

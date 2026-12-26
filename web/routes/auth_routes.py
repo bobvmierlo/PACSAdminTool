@@ -22,7 +22,7 @@ from web.auth import (
     verify_setup_code,
     verify_password,
 )
-from web.audit import log as _audit
+from web.audit import changes as _changes, log as _audit
 from web.helpers import _req_ip, _req_user
 
 bp = Blueprint("auth", __name__)
@@ -240,9 +240,13 @@ def user_settings_save():
         if list_key in patch and not isinstance(patch[list_key], list):
             return jsonify({"ok": False, "error": f"'{list_key}' must be a list."}), 400
 
+    # Saved searches are left out: they can contain patient names.
+    logged = [k for k in patch if k != "cfind_presets"]
+    before = get_user_settings(username)
+    changed = _changes({k: before.get(k) for k in logged}, {k: patch[k] for k in logged})
     save_user_settings(username, patch)
     _audit("user.settings.save", ip=_req_ip(), user=_req_user(),
-           detail={"keys": sorted(patch.keys())})
+           detail={"keys": sorted(patch.keys()), "changes": changed})
     return jsonify({"ok": True})
 
 

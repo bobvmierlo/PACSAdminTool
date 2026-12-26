@@ -20,7 +20,7 @@ import tempfile
 from flask import Blueprint, Response, jsonify, request, send_file
 
 import web.context as ctx
-from web.audit import log as _audit, log_view as _audit_view
+from web.audit import changes as _changes, log as _audit, log_view as _audit_view
 from web.auth import is_admin, require_admin, require_login
 from web.helpers import _req_ip, _req_user
 
@@ -94,6 +94,7 @@ def relay_pipeline_save():
     is_new = not body.get("id")
     if not is_new and _pipeline_cfg(body["id"]) is None:
         return _not_found()
+    before = {} if is_new else _pipeline_cfg(body["id"])
     try:
         saved = _mgr().upsert(body)
     except ValueError as exc:
@@ -102,7 +103,8 @@ def relay_pipeline_save():
            ip=_req_ip(), user=_req_user(),
            detail={"pipeline_id": saved["id"], "name": saved["name"],
                    "ae_title": saved["ae_title"], "port": saved["port"],
-                   "mode": saved["mode"], "enabled": saved["enabled"]})
+                   "mode": saved["mode"], "enabled": saved["enabled"],
+                   "changes": _changes(before, saved)})
     rt = _runtime(saved["id"])
     warning = rt.listen_error if rt else None
     return jsonify({"ok": True, "pipeline": saved, "warning": warning})
@@ -136,9 +138,11 @@ def relay_settings_save():
         return jsonify({"ok": False, "error": "Retention must be a number of days."}), 400
     if not 1 <= days <= 365:
         return jsonify({"ok": False, "error": "Retention must be between 1 and 365 days."}), 400
+    before = _mgr().settings()
     _mgr().save_settings({"quarantine_retention_days": days})
     _audit("relay.settings", ip=_req_ip(), user=_req_user(),
-           detail={"quarantine_retention_days": days})
+           detail={"quarantine_retention_days": days,
+                   "changes": _changes(before, _mgr().settings())})
     return jsonify({"ok": True})
 
 

@@ -20,6 +20,7 @@ from web.audit import log as _audit
 from web.auth import require_login
 from web.helpers import (
     _bad_request,
+    _calling_ae,
     _dicom_tls,
     _local_ae,
     _req_ip,
@@ -120,7 +121,7 @@ def diagnose_start():
         try:
             diagnosis = StudyDiagnosis(
                 _local_ae(), _server(d), study_uid=study_uid, accession=accession,
-                method=method, tls=_dicom_tls(), receiver=_receiver,
+                method=method, tls=_dicom_tls(), receiver=_receiver, calling_ae=_calling_ae(d),
                 progress=on_progress, **servers)
         except Exception as exc:
             logger.exception("Diagnosis setup error")
