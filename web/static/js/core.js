@@ -56,6 +56,11 @@ function applyTranslations() {
     const text = i18n(key);
     if (text !== key) el.title = text;
   });
+  document.querySelectorAll("[data-i18n-aria-label]").forEach(el => {
+    const key = el.getAttribute("data-i18n-aria-label");
+    const text = i18n(key);
+    if (text !== key) el.setAttribute("aria-label", text);
+  });
   // Update page title
   const titleKey = document.querySelector("title")?.getAttribute("data-i18n");
   if (titleKey) document.title = i18n(titleKey);

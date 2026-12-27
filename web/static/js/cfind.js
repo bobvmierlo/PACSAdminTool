@@ -28,11 +28,26 @@ function cfindSelectAll(checked) {
 
 function cfindUpdateSelCount() {
   const n = document.querySelectorAll("#cfind-tbody input[type=checkbox]:checked").length;
-  document.getElementById("cfind-sel-count").textContent = n > 0 ? `${n} selected` : "";
+  document.getElementById("cfind-sel-count").textContent = i18n("cfind.selected", { n });
+  document.getElementById("cfind-actions").hidden = n === 0;
   // Keep the header select-all checkbox in sync
   const total = document.querySelectorAll("#cfind-tbody input[type=checkbox]").length;
   const allChk = document.getElementById("cfind-chk-all");
   if (allChk) allChk.checked = total > 0 && n === total;
+}
+
+/** The rarely used fields stay out of sight, but never while they are in use. */
+function cfindShowUsedFields() {
+  const value = id => document.getElementById(id).value.trim();
+  if (value("cfind-suid") || value("cfind-extra-tags") ||
+      value("cfind-level") !== "STUDY" || value("cfind-model") !== "STUDY") {
+    document.getElementById("cfind-more").open = true;
+  }
+}
+
+function cfindShowTags() {
+  const i = [...document.querySelectorAll("#cfind-tbody input[type=checkbox]")].findIndex(cb => cb.checked);
+  if (cfindResults[i]) showTagModal("C-FIND Result", cfindResults[i].tags);
 }
 
 async function doCFind() {
@@ -41,6 +56,8 @@ async function doCFind() {
   clearTable("cfind-tbody");
   cfindResults = [];
   cfindUpdateSelCount();
+  const count = document.getElementById("cfind-count");
+  count.textContent = i18n("cfind.results_short");
   appendLog("log-cfind", now(), `C-FIND → ${ae.ae_title}@${ae.host}:${ae.port}`);
 
   const res  = await fetch("/api/dicom/find", {
@@ -63,7 +80,10 @@ async function doCFind() {
   appendLog("log-cfind", now(), data.message, data.ok ? "ok" : "err");
 
   cfindResults = data.results || [];
-  if (data.ok) _cfindHistorySave();
+  if (data.ok) {
+    _cfindHistorySave();
+    count.textContent = i18n("cfind.results_n", { n: cfindResults.length });
+  }
   const tbody = document.getElementById("cfind-tbody");
   cfindResults.forEach((r, i) => {
     const tr  = document.createElement("tr");
@@ -255,6 +275,7 @@ function loadCFindHistory(i) {
   if (q.query_level)  document.getElementById("cfind-level").value = q.query_level;
   if (q.query_model)  document.getElementById("cfind-model").value = q.query_model;
   if (q.extra_tags)   document.getElementById("cfind-extra-tags").value = q.extra_tags;
+  cfindShowUsedFields();
 }
 
 function clearCFindHistory() {
@@ -269,7 +290,7 @@ function cfindRefreshPresetDropdown() {
   const sel = document.getElementById("cfind-preset-select");
   if (!sel) return;
   const prev = sel.value;
-  sel.innerHTML = '<option value="">— Load preset —</option>';
+  sel.innerHTML = `<option value="">${escapeHtml(i18n("cfind.load_search"))}</option>`;
   presets.forEach(p => {
     const opt = document.createElement("option");
     opt.value       = p.name;
@@ -297,6 +318,10 @@ function cfindLoadPreset() {
   document.getElementById("cfind-mod").value       = p.modality     || "";
   document.getElementById("cfind-suid").value      = p.study_uid    || "";
   document.getElementById("cfind-extra-tags").value = p.extra_tags  || "";
+  // The saved search has its own node, which need not be a preset
+  document.getElementById("cfind-preset").value = "";
+  aeSyncSelector("cfind");
+  cfindShowUsedFields();
 }
 
 async function cfindSavePreset() {

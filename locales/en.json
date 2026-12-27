@@ -11,8 +11,8 @@
     "ready": "Ready"
   },
   "nav": {
-    "title": "Menu bar",
-    "hint": "Drag the tabs into the order you want, or use the arrows. Tabs set to \"Under Advanced\" only appear after clicking Advanced in the menu bar. Changes are saved right away, for your account only.",
+    "title": "Menu",
+    "hint": "Drag the pages into the order you want, or use the arrows. Pages set to \"Under Advanced\" only appear after clicking Advanced in the menu. The group headings disappear when pages of different groups are mixed. Changes are saved right away, for your account only.",
     "advanced": "Advanced",
     "advanced_tip": "Shows or hides: {tabs}",
     "always": "Always visible",
@@ -23,7 +23,16 @@
     "fixed": "Always visible (fixed)",
     "reset": "Restore default",
     "saved": "Saved.",
-    "save_failed": "Could not save the menu bar."
+    "save_failed": "Could not save the menu.",
+    "tab_cfind": "Search & retrieve",
+    "tab_dmwl": "Worklist",
+    "tab_cstore": "Send",
+    "open": "Open menu",
+    "close": "Close menu",
+    "group_find": "Search",
+    "group_send": "Send and receive",
+    "group_files": "Files",
+    "group_deid": "De-identify"
   },
   "tabs": {
     "dashboard": "Dashboard",
@@ -95,7 +104,10 @@
     "calling_ae": "Call as (AE title)",
     "calling_ae_hint": "AE title we identify ourselves with, for example CT1. Empty = the local AE title.",
     "yes": "yes",
-    "no": "no"
+    "no": "no",
+    "change": "Change",
+    "show_log": "Show full log",
+    "hide_log": "Collapse"
   },
   "cfind": {
     "query_scp": "Query / Retrieve SCP",
@@ -139,7 +151,22 @@
     "retrieve": "Retrieve",
     "cget_dest": "Save to Directory",
     "cget_btn": "C-GET Selected",
-    "retrieve_method": "Retrieve Method"
+    "retrieve_method": "Retrieve Method",
+    "date_from": "From:",
+    "date_to": "Up to and including:",
+    "search": "Search",
+    "more_fields": "More fields (Study UID, extra tags, level)",
+    "saved_searches": "Saved and recent searches",
+    "load_search": "— Load a saved search —",
+    "save_search": "Save this search…",
+    "results_short": "Results",
+    "results_n": "{n} result(s)",
+    "selected": "{n} selected",
+    "to_ae": "to AE",
+    "to_folder": "to folder",
+    "diagnose": "Diagnose",
+    "tags": "DICOM tags",
+    "row_hint": "Click a row to see all DICOM tags; tick it to retrieve or diagnose the study."
   },
   "cstore": {
     "storage_scp": "Storage SCP (destination)",
@@ -439,7 +466,7 @@
     "section_dicomdir": "DICOMDIR",
     "body_dicomdir": "Parse and browse, or generate, a DICOMDIR index file.\n\n─── What is DICOMDIR? ──────────────────────────────────────\nA DICOMDIR file is an index that maps Patient / Study / Series / Instance\nhierarchies to the actual DICOM files stored in the same media root.\nIt allows viewers and systems to navigate disc contents without reading\nevery individual file.\n\n─── Reading a DICOMDIR ─────────────────────────────────────\n1. Click Browse and select the DICOMDIR file (no extension, or as provided).\n2. Click Parse DICOMDIR.\n3. A collapsible tree is displayed:\n     👤 Patient   [PatientID]\n       📋 Study   [Date · Description · AccessionNumber]\n         🔷 Series [Modality · Number · Description]\n           Instance [Type · InstanceNumber · SOPInstanceUID]\n\nTips:\n• The referenced file paths shown are relative to the media root (CD/DVD root).\n• Use this to quickly audit disc contents before importing into a PACS.\n• Supports non-standard DICOMDIR files that omit PATIENT-level records.\n\n─── Generating a DICOMDIR ──────────────────────────────────\nBuild a new DICOMDIR index from a set of DICOM files.\n\n1. Click Select Files… to pick individual .dcm files, or\n   Click Select Folder… to recursively include all DICOM files in a directory.\n2. Click Generate & Download ZIP.\n   A ZIP archive is downloaded containing:\n     DICOMDIR  — the generated index file\n     DICOM/    — all selected instances organised by Study/Series/SOP UID\n\nUse cases:\n• Create a patient disc (CD/DVD) from a local DICOM collection.\n• Package a study for transport or archive in the standard media format.\n• Re-index a folder of DICOM files that originally had no DICOMDIR.",
     "section_dashboard": "Dashboard",
-    "body_dashboard": "The Dashboard gives you a quick overview of the tool's current state.\n\n─── Services ───────────────────────────────────────────────\nShows whether the DICOM Storage SCP and the HL7 listener are currently running,\nand under which AE title the SCP is registered.\n\n─── AE Connectivity ────────────────────────────────────────\nLists all remote AE presets saved in Settings.\nClick Test All AEs to run a C-ECHO ping against each preset simultaneously.\nResults appear live as each ping completes:\n  ● Green OK    – C-ECHO succeeded (remote AE is reachable and responding).\n  ● Red Fail    – association rejected, refused, or timed out.\n\n─── Recent Activity ────────────────────────────────────────\nShows the last 20 entries from the audit log — who did what and when.\nClick Refresh to reload.\nFor the full log with filtering, use the Logs tab.\n• Test connection: tests one node completely and gives a report.\n• Monitoring: the last checks per node, when monitoring is switched on.",
+    "body_dashboard": "The Dashboard gives you a quick overview of the tool's current state.\n\n─── Services ───────────────────────────────────────────────\nShows whether the DICOM Storage SCP and the HL7 listener are currently running,\nand under which AE title the SCP is registered.\n\n─── AE Connectivity ────────────────────────────────────────\nLists all remote AE presets saved in Settings.\nClick Test All AEs to run a C-ECHO ping against each preset simultaneously.\nResults appear live as each ping completes:\n  ● Green OK    – C-ECHO succeeded (remote AE is reachable and responding).\n  ● Red Fail    – association rejected, refused, or timed out.\n\n─── Recent Activity ────────────────────────────────────────\nShows the last 20 entries from the audit log — who did what and when.\nClick Refresh to reload.\nFor the full log with filtering, use the Logs tab.\n• Test connection: tests one node completely and gives a report.\n• Monitoring: the last checks per node, when monitoring is switched on.\n• Red bars at the top: what needs attention now, such as a node that does\n  not answer or images in quarantine.",
     "section_logs": "Logs",
     "body_logs": "View the application log in real time.\n\n─── Controls ───────────────────────────────────────────────\n  Log File      Select which log file to view:\n                  pacs_admin.log — main application log (web server)\n                Logs rotate daily; up to 7 days of history are kept.\n\n  Last N lines  Number of lines from the end of the file to load.\n                Increase for deeper history; decrease for faster loads.\n\n  Level filter  Restrict display to a specific severity:\n                  DEBUG    Verbose networking detail (pynetdicom PDUs, etc.)\n                  INFO     Normal operational messages.\n                  WARNING  Non-fatal issues worth investigating.\n                  ERROR    Errors that prevented an operation from completing.\n                All Levels shows everything.\n\n  Substring filter  Free-text search across all visible log lines.\n\n─── Tips ───────────────────────────────────────────────────\n• Set the log level to DEBUG in Settings to capture full DICOM network traces,\n  including every PDU sent and received during C-FIND, C-STORE, etc.\n• Use the Substring filter to find a specific AE title, patient, or error.\n• Log files are stored in the logs/ folder inside the application data\n  directory shown in the About tab.\n\n─── Audit log (administrators) ───────────────────────────\n\"Check for tampering\" recalculates the seal of every record and reports records\nthat were edited, inserted or removed. Old files that the clean-up removed are\nmentioned, but are not a problem. The seal file audit_chain.json in the data\nfolder is needed for this: include it in the backup.\n\"Changed settings\" lists who changed which setting, with the old and new value.\nPasswords, tokens and webhook addresses appear as ***.",
     "section_about": "About & Updates",
@@ -451,7 +478,7 @@
     "section_uid_remap": "UID Remapper",
     "body_uid_remap": "Generate fresh Study / Series / Instance UIDs for a batch of DICOM files.\n\n─── Why you need this ──────────────────────────────────────────\nMost PACS systems silently reject a C-STORE when the StudyInstanceUID already\nexists in their database. The UID Remapper solves this by creating brand-new\nUIDs while preserving all other tag content and internal referential integrity\n(all files in the same original study get the same new StudyInstanceUID, etc.).\n\n─── Workflow ───────────────────────────────────────────────────\n1. Select one or more DICOM files (all from the same study/series if\n   you want consistent UID re-mapping across files).\n2. Choose the Remap level:\n   • Study only — only StudyInstanceUID is replaced.\n   • Study + Series — Study + SeriesInstanceUID.\n   • Study + Series + Instance — all three UIDs replaced (safest option).\n3. Optionally set a custom UID prefix (default: 2.25. — UUID-based root).\n4. Click Preview to see the old → new UID mapping before committing.\n5. Click Download Remapped ZIP to get the modified DICOM files.\n6. C-STORE the remapped files using the C-STORE tab or DICOMweb STOW-RS.\n\n─── Notes ──────────────────────────────────────────────────────\n• The UID prefix '2.25.' followed by a UUID integer is a DICOM-conformant\n  way to generate globally unique UIDs without a registered root.\n• MediaStorageSOPInstanceUID in the file meta group is also updated when\n  remapping at instance level.",
     "section_diagnose": "Study Diagnosis",
-    "body_diagnose": "Find out why a study does not transfer, export or forward completely.\n\n─── How to use ──────────────────────────────────────────────\n1. Look the study up in C-FIND / Q-R, tick it and click Diagnose selected.\n   Or enter the archive and the Study UID or accession number here.\n2. Optionally enter the receiver (for example a teleradiology gateway).\n   The tool asks it which object types it accepts, but sends nothing.\n3. Optionally enter another archive, such as the system the study came from,\n   to see whether objects were lost on the way.\n4. Start the diagnosis and read the conclusion.\n\n─── What it does ────────────────────────────────────────────\n  • Lists every object in the study with C-FIND\n  • Retrieves the study with C-GET or C-MOVE, keeping damage intact\n  • Requests missing objects one by one to find the exact culprit\n  • Checks each object: damaged or missing frames, wrong UIDs, unreadable tags\n  • Finds vendor-specific SOP classes and unusual compression\n\n─── Images, objects and frames ──────────────────────────────\nA moving image is one DICOM object with many frames. An echo with 46 objects\ncan easily have 1,600 frames. A PACS may show 1,600 images while a transfer\ncorrectly reports 46. The diagnosis shows both numbers.\n\n─── Tips ────────────────────────────────────────────────────\n• C-GET needs no setup, but not every archive supports it. For C-MOVE the\n  archive must know the AE title, address and port of this tool. If the DICOM\n  Receiver is running, it is used and keeps working for other senders.\n• The receiver may treat this tool differently from your PACS, because many\n  systems have settings per sender.\n• The report contains no patient name or ID, but it does contain the Study UID.",
+    "body_diagnose": "Find out why a study does not transfer, export or forward completely.\n\n─── How to use ──────────────────────────────────────────────\n1. Look the study up under Search & retrieve, tick it and click Diagnose.\n   Or enter the archive and the Study UID or accession number here.\n2. Optionally enter the receiver (for example a teleradiology gateway).\n   The tool asks it which object types it accepts, but sends nothing.\n3. Optionally enter another archive, such as the system the study came from,\n   to see whether objects were lost on the way.\n4. Start the diagnosis and read the conclusion.\n\n─── What it does ────────────────────────────────────────────\n  • Lists every object in the study with C-FIND\n  • Retrieves the study with C-GET or C-MOVE, keeping damage intact\n  • Requests missing objects one by one to find the exact culprit\n  • Checks each object: damaged or missing frames, wrong UIDs, unreadable tags\n  • Finds vendor-specific SOP classes and unusual compression\n\n─── Images, objects and frames ──────────────────────────────\nA moving image is one DICOM object with many frames. An echo with 46 objects\ncan easily have 1,600 frames. A PACS may show 1,600 images while a transfer\ncorrectly reports 46. The diagnosis shows both numbers.\n\n─── Tips ────────────────────────────────────────────────────\n• C-GET needs no setup, but not every archive supports it. For C-MOVE the\n  archive must know the AE title, address and port of this tool. If the DICOM\n  Receiver is running, it is used and keeps working for other senders.\n• The receiver may treat this tool differently from your PACS, because many\n  systems have settings per sender.\n• The report contains no patient name or ID, but it does contain the Study UID.",
     "section_order_import": "Import to Order",
     "body_order_import": "Attach images from outside to an order from the worklist and send them to the\nPACS. The images are in the PACS already (without an order, in Sectra \"missing\nRIS\"), or come from a CD or folder.\n\n─── Workflow ─────────────────────────────────────────────\n1. Already in the PACS: find the study, tick it and click \"Retrieve ticked\".\n   From a CD: choose the CD or folder; everything that is not a DICOM image is\n   skipped.\n2. Check which studies are ticked under \"Ready to attach\".\n3. Choose the order from the worklist. The patient in the images is put next\n   to the one in the order.\n4. Choose the PACS and click \"Attach and send\".\n\n─── Images that are in the PACS already ──────────────────\n• They are retrieved with C-GET. If the PACS does not offer that, with C-MOVE;\n  the PACS must then know this tool as a destination.\n• \"Missing RIS\" is a status inside Sectra that DICOM does not show. So search\n  by name, date or patient ID.\n• The original is not changed or deleted. Until it is cleaned up the study is\n  there twice.\n• After sending, the PACS is asked whether it lists all new images, and whether\n  images have been added to the original in the meantime.\n• If images are missing after the retrieve, you have to confirm that first.\n\n─── Different patient? ───────────────────────────────────\nA warning appears when date of birth, sex or family name contradict, or when\nname or date of birth cannot be compared. You then have to confirm that it is\nthe same patient; that is recorded in the audit log.\nA different patient ID alone is normal for images from elsewhere.\n\n─── What changes in the images ───────────────────────────\n• Name, patient ID, date of birth, sex, accession number and the Study\n  Instance UID come from the order.\n• Series and images get new UIDs, because the PACS may already hold the\n  originals. Importing the same CD for the same order again gives the same\n  UIDs, so no duplicates.\n• The study date and the rest stay as they were. The old values are kept in\n  the image, in the Original Attributes Sequence.\n• With \"Keep the original Study Instance UID\" all UIDs stay the same.\n  Not possible for images from the PACS: the original is still there.\n\nThe files are deleted from the server after sending, or after 4 hours.",
     "section_monitoring": "Connection test & monitoring",
@@ -467,7 +494,19 @@
     "no_presets": "No remote AE presets configured. Add them in Settings.",
     "ae_reachable": "✓ reachable",
     "ae_failed": "✗ {message}",
-    "ae_error": "✗ network error"
+    "ae_error": "✗ network error",
+    "hl7_listener": "HL7 listener",
+    "relay_active": "{n} of {total} active",
+    "relay_none": "No pipelines",
+    "objects": "{n} image(s)",
+    "open": "Open",
+    "alert_node": "{name} does not answer",
+    "alert_since": "Since {time}.",
+    "alert_quarantine": "{n} image(s) in quarantine: {name}",
+    "alert_quarantine_text": "These images were held back and have not been sent.",
+    "alert_listen": "Relay {name} cannot receive",
+    "alert_send": "Relay {name}: sending fails",
+    "alert_waiting": "{n} image(s) are waiting."
   },
   "inspector": {
     "title": "DICOM File Inspector",

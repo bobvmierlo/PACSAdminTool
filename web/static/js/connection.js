@@ -150,6 +150,7 @@ async function refreshMonitoring() {
   clearTimeout(_monTimer);
   if (!document.getElementById("tab-dashboard").classList.contains("active")) return;
   _monTimer = setTimeout(refreshMonitoring, 30000);
+  refreshDashRelay();
   let m;
   try {
     const res = await fetch("/api/monitor/status");
@@ -169,6 +170,7 @@ async function refreshMonitoring() {
     }
   }
   line.textContent = text;
+  _dashAlerts.nodes = [];
   document.querySelectorAll("#dash-ae-tbody tr[data-src='sys']").forEach(tr => {
     const cell = tr.querySelector(".dash-mon");
     const node = m.enabled && m.nodes.find(n => n.name === tr.dataset.name);
@@ -179,8 +181,12 @@ async function refreshMonitoring() {
     if (node.status !== "ok") {
       cell.innerHTML += `<div style="color:#dc2626; font-size:11px">${escapeHtml(
         i18n("monitor.down_since", { time: new Date(node.since).toLocaleString() }))}</div>`;
+      const ae = { ae_title: tr.dataset.aeTitle, host: tr.dataset.host, port: Number(tr.dataset.port) };
+      _dashAlerts.nodes.push(_dashNodeAlert(node.name, ae,
+        `${i18n("dashboard.alert_since", { time: new Date(node.since).toLocaleString() })} ${node.message || ""}`));
     }
   });
+  renderDashAlerts();
 }
 
 // ─────────────────────────────────────────────────────────────────

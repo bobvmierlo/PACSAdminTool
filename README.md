@@ -15,8 +15,8 @@ Can also be run locally with Python and pip, or deployed as a Docker container.
 
 | Tab | Functionality |
 |-----|--------------|
-| **Dashboard** | AE connectivity health check (batch C-ECHO all presets at once), service status, optional [monitoring](#monitoring) with alerts, a [connection test](#connection-test) per node with a report for the vendor, recent audit activity |
-| **C-FIND / Q-R** | Patient/Study/Series/Image level C-FIND with query builder; multi-select results with checkboxes; bulk C-MOVE or C-GET retrieve |
+| **Dashboard** | What needs attention first (a node that does not answer, images in quarantine, a relay that cannot send), AE connectivity health check (batch C-ECHO all presets at once), service status, optional [monitoring](#monitoring) with alerts, a [connection test](#connection-test) per node with a report for the vendor, recent audit activity |
+| **Search & retrieve** (C-FIND) | Patient/Study/Series/Image level C-FIND with query builder; multi-select results with checkboxes; bulk C-MOVE or C-GET retrieve |
 | **Study Diagnosis** | Find out why a study does not transfer or export completely: lists it object by object, retrieves it (C-GET or C-MOVE), requests missing objects one by one, checks every object for damage, and tests which object types the intended receiver accepts; ends in a plain-language conclusion and a downloadable report |
 | **C-STORE** | Send single files or entire folder trees to any Storage SCP; presentation contexts are negotiated from the files, so compressed and video (MPEG-2 / MPEG-4 AVC / HEVC) instances are sent in their own transfer syntax |
 | **Import to Order** | Attach outside images, already in the PACS without an order or on a CD, to an order from the worklist: patient, accession number and Study UID come from the order, with a warning when the patient does not match; then send to the PACS |
@@ -524,7 +524,7 @@ Two sub-tabs in one panel — no PACS connection required.
 - Colour-coded rows: yellow = changed, red-tint = only in A, green-tint = only in B
 
 ### Study Diagnosis
-Explains why a study arrives incompletely or cannot be exported or forwarded. Start it with **Diagnose selected** on the C-FIND tab, or enter an archive and a Study UID / accession number.
+Explains why a study arrives incompletely or cannot be exported or forwarded. Start it with **Diagnose** on the Search & retrieve page, or enter an archive and a Study UID / accession number.
 
 | Step | What it tells you |
 |------|-------------------|

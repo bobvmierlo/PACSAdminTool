@@ -11,8 +11,8 @@
     "ready": "Gereed"
   },
   "nav": {
-    "title": "Menubalk",
-    "hint": "Sleep de tabbladen in de gewenste volgorde of gebruik de pijltjes. Tabbladen onder \"Geavanceerd\" verschijnen pas als u in de menubalk op Geavanceerd klikt. Wijzigingen worden direct opgeslagen, alleen voor uw account.",
+    "title": "Menu",
+    "hint": "Sleep de pagina's in de gewenste volgorde of gebruik de pijltjes. Pagina's onder \"Geavanceerd\" verschijnen pas als u in het menu op Geavanceerd klikt. De groepskopjes verdwijnen als u pagina's van verschillende groepen door elkaar zet. Wijzigingen worden direct opgeslagen, alleen voor uw account.",
     "advanced": "Geavanceerd",
     "advanced_tip": "Toont of verbergt: {tabs}",
     "always": "Altijd zichtbaar",
@@ -23,7 +23,16 @@
     "fixed": "Altijd zichtbaar (vast)",
     "reset": "Standaard herstellen",
     "saved": "Opgeslagen.",
-    "save_failed": "De menubalk kon niet worden opgeslagen."
+    "save_failed": "Het menu kon niet worden opgeslagen.",
+    "tab_cfind": "Zoeken en ophalen",
+    "tab_dmwl": "Werklijst",
+    "tab_cstore": "Versturen",
+    "open": "Menu openen",
+    "close": "Menu sluiten",
+    "group_find": "Zoeken",
+    "group_send": "Versturen en ontvangen",
+    "group_files": "Bestanden",
+    "group_deid": "Anonimiseren"
   },
   "tabs": {
     "dashboard": "Dashboard",
@@ -95,7 +104,10 @@
     "calling_ae": "Aanroepen als (AE-title)",
     "calling_ae_hint": "AE-title waarmee we ons bekendmaken, bijvoorbeeld CT1. Leeg = de lokale AE-title.",
     "yes": "ja",
-    "no": "nee"
+    "no": "nee",
+    "change": "Wijzig",
+    "show_log": "Volledig logboek tonen",
+    "hide_log": "Inklappen"
   },
   "cfind": {
     "query_scp": "Query / Retrieve SCP",
@@ -139,7 +151,22 @@
     "retrieve": "Ophalen",
     "cget_dest": "Opslaan in map",
     "cget_btn": "C-GET Geselecteerde",
-    "retrieve_method": "Ophaalm methode"
+    "retrieve_method": "Ophaalm methode",
+    "date_from": "Vanaf:",
+    "date_to": "Tot en met:",
+    "search": "Zoeken",
+    "more_fields": "Meer velden (Study UID, extra tags, niveau)",
+    "saved_searches": "Opgeslagen en recente zoekopdrachten",
+    "load_search": "— Opgeslagen zoekopdracht laden —",
+    "save_search": "Zoekopdracht opslaan…",
+    "results_short": "Resultaten",
+    "results_n": "{n} resultaten",
+    "selected": "{n} geselecteerd",
+    "to_ae": "naar AE",
+    "to_folder": "naar map",
+    "diagnose": "Diagnose",
+    "tags": "DICOM-tags",
+    "row_hint": "Klik op een rij voor alle DICOM-tags; vink hem aan om het onderzoek op te halen of te diagnosticeren."
   },
   "cstore": {
     "storage_scp": "Storage SCP (bestemming)",
@@ -439,7 +466,7 @@
     "section_dicomdir": "DICOMDIR",
     "body_dicomdir": "Bekijk of genereer een DICOMDIR-indexbestand.\n\n─── Wat is DICOMDIR? ─────────────────────────────────────\nEen DICOMDIR-bestand is een index die patiënt/studie/serie/instantie koppelt\naan werkelijke DICOM-bestanden op hetzelfde medium.\n\n─── DICOMDIR Lezen ───────────────────────────────────────\n1. Klik Bladeren en selecteer het DICOMDIR-bestand.\n2. Klik op DICOMDIR verwerken.\n3. Een invouwbare boomstructuur wordt getoond:\n     👤 Patiënt, 📋 Studie, 🔷 Serie, Instantie\n\nTips:\n• Verwijzende paden zijn relatief aan de mediaroot.\n• Handig voor het controleren van cd-inhoud vóór PACS-import.\n\n─── DICOMDIR Genereren ───────────────────────────────────\nMaak een nieuwe DICOMDIR-index op basis van DICOM-bestanden.\n\n1. Klik Bestanden selecteren… voor losse .dcm-bestanden, of\n   Klik Map selecteren… voor alle bestanden in een map.\n2. Klik Genereren & Downloaden als ZIP.\n   Een ZIP wordt gedownload met:\n     DICOMDIR  — de gegenereerde index\n     DICOM/    — alle bestanden per studie/serie/instantie georganiseerd\n\nUse-cases:\n• Patiëntenschijf maken van een lokale DICOM-collectie.\n• Studie verpakken voor transport of archief.\n• Map herindexeren zonder bestaande DICOMDIR.",
     "section_dashboard": "Dashboard",
-    "body_dashboard": "Overzicht van de huidige status.\n\n• Services: toont of SCP en HL7-ontvanger draaien.\n• AE Connectiviteit: ping alle opgeslagen AE-presets tegelijk.\n• Recente activiteit: laatste 20 auditlogregels.\n• Verbinding testen: test één node helemaal en geeft een rapport.\n• Bewaking: de laatste controles per node, als de bewaking aanstaat.",
+    "body_dashboard": "Overzicht van de huidige status.\n\n• Services: toont of SCP en HL7-ontvanger draaien.\n• AE Connectiviteit: ping alle opgeslagen AE-presets tegelijk.\n• Recente activiteit: laatste 20 auditlogregels.\n• Verbinding testen: test één node helemaal en geeft een rapport.\n• Bewaking: de laatste controles per node, als de bewaking aanstaat.\n• Rode balken bovenaan: wat nu aandacht nodig heeft, zoals een node die niet\n  antwoordt of beelden in quarantaine.",
     "section_logs": "Logboek",
     "body_logs": "Bekijk het toepassingslogboek in real time.\n\n─── Bedieningselementen ──────────────────────────────────\n  Logbestand       Selecteer het te bekijken logbestand:\n                     pacs_admin.log — hoofdlogboek (webserver)\n                   Logs roteren dagelijks; tot 7 dagen geschiedenis.\n\n  Laatste N regels  Aantal regels aan het einde van het bestand.\n\n  Niveaufilter     Beperk de weergave tot een specifieke ernst:\n                     DEBUG    Uitgebreide netwerkinformatie.\n                     INFO     Normale berichten.\n                     WARNING  Niet-fatale problemen.\n                     ERROR    Fouten die een bewerking verhinderden.\n                   Alle niveaus toont alles.\n\n  Subfilter        Vrije-tekstzoekopdracht over alle zichtbare regels.\n\n─── Tips ─────────────────────────────────────────────────\n• Stel het logniveau in op DEBUG in Instellingen voor volledige DICOM-traces.\n• Gebruik het subfilter om een specifieke AE-titel, patiënt of fout te vinden.\n• Logbestanden staan in de map logs/ in de gegevensmap (zie Over-tabblad).\n\n─── Auditlog (beheerders) ────────────────────────────────\n\"Controleren op wijzigingen\" berekent de verzegeling van elke regel opnieuw en\nmeldt regels die zijn aangepast, toegevoegd of verwijderd. Oude bestanden die\nzijn opgeruimd worden genoemd, maar zijn geen probleem. Hiervoor is het bestand\naudit_chain.json in de gegevensmap nodig: neem dat mee in de back-up.\n\"Gewijzigde instellingen\" laat zien wie welke instelling heeft gewijzigd, met de\noude en nieuwe waarde. Wachtwoorden, tokens en webhook-adressen staan er als ***.",
     "section_about": "Over & Updates",
@@ -451,7 +478,7 @@
     "section_uid_remap": "UID Remapper",
     "body_uid_remap": "Genereer nieuwe Study / Series / Instance-UIDs voor een batch DICOM-bestanden.\n\n─── Waarom dit nodig is ─────────────────────────────────────────\nDe meeste PACS-systemen weigeren een C-STORE als de StudyInstanceUID al\nbestaat in hun database. De UID Remapper lost dit op door volledig nieuwe\nUIDs aan te maken, terwijl alle andere tags en interne verwijzingen intact\nblijven (alle bestanden van dezelfde studie krijgen dezelfde nieuwe\nStudyInstanceUID, enzovoort).\n\n─── Werkwijze ───────────────────────────────────────────────────\n1. Selecteer één of meer DICOM-bestanden.\n2. Kies het remap-niveau:\n   • Alleen studie — alleen StudyInstanceUID wordt vervangen.\n   • Studie + Series — Study + SeriesInstanceUID.\n   • Studie + Series + Instance — alle drie de UIDs (veiligste optie).\n3. Stel optioneel een aangepast UID-voorvoegsel in (standaard: 2.25.).\n4. Klik op Voorbeeld om de oud→nieuw-mapping te bekijken.\n5. Klik op Remapped ZIP downloaden.\n6. Verstuur de bestanden via C-STORE of DICOMweb STOW-RS.\n\n─── Opmerkingen ─────────────────────────────────────────────────\n• Het voorvoegsel '2.25.' gevolgd door een UUID-integer is een DICOM-\n  conforme methode voor globally unique UIDs zonder geregistreerde root.\n• MediaStorageSOPInstanceUID in de file meta-groep wordt ook bijgewerkt\n  bij remap op instance-niveau.",
     "section_diagnose": "Onderzoek-diagnose",
-    "body_diagnose": "Zoek uit waarom een onderzoek niet volledig wordt verstuurd, geëxporteerd of doorgestuurd.\n\n─── Gebruik ─────────────────────────────────────────────────\n1. Zoek het onderzoek op in C-FIND / Q-R, vink het aan en klik op\n   Diagnose van selectie. Of vul hier het archief en de Study UID of het\n   accessionnummer in.\n2. Vul eventueel de bestemming in (bijvoorbeeld een teleradiologie-gateway).\n   De tool vraagt welke objecttypen die accepteert, maar verstuurt niets.\n3. Vul eventueel een ander archief in, zoals het systeem waar het onderzoek\n   vandaan komt, om te zien of er onderweg objecten verloren gingen.\n4. Start de diagnose en lees de conclusie.\n\n─── Wat er gebeurt ──────────────────────────────────────────\n  • Vraagt met C-FIND elk object in het onderzoek op\n  • Haalt het onderzoek op met C-GET of C-MOVE en laat schade intact\n  • Vraagt ontbrekende objecten één voor één op om de boosdoener te vinden\n  • Controleert elk object: beschadigde of ontbrekende frames, verkeerde UID's,\n    onleesbare tags\n  • Vindt leveranciersspecifieke SOP classes en ongebruikelijke compressie\n\n─── Beelden, objecten en frames ─────────────────────────────\nEen bewegend beeld is één DICOM-object met veel frames. Een echo met 46\nobjecten heeft al snel 1600 frames. Een PACS kan dan 1600 beelden tonen terwijl\neen verzending terecht 46 meldt. De diagnose toont beide aantallen.\n\n─── Tips ────────────────────────────────────────────────────\n• C-GET heeft geen instelling nodig, maar niet elk archief ondersteunt het.\n  Voor C-MOVE moet het archief de AE-title, het adres en de poort van deze tool\n  kennen. Draait de DICOM Ontvanger, dan wordt die gebruikt; andere afzenders\n  merken daar niets van.\n• De bestemming kan deze tool anders behandelen dan uw PACS, omdat veel\n  systemen instellingen per afzender hebben.\n• Het rapport bevat geen patiëntnaam of -ID, maar wel de Study UID.",
+    "body_diagnose": "Zoek uit waarom een onderzoek niet volledig wordt verstuurd, geëxporteerd of doorgestuurd.\n\n─── Gebruik ─────────────────────────────────────────────────\n1. Zoek het onderzoek op bij Zoeken en ophalen, vink het aan en klik op\n   Diagnose. Of vul hier het archief en de Study UID of het\n   accessionnummer in.\n2. Vul eventueel de bestemming in (bijvoorbeeld een teleradiologie-gateway).\n   De tool vraagt welke objecttypen die accepteert, maar verstuurt niets.\n3. Vul eventueel een ander archief in, zoals het systeem waar het onderzoek\n   vandaan komt, om te zien of er onderweg objecten verloren gingen.\n4. Start de diagnose en lees de conclusie.\n\n─── Wat er gebeurt ──────────────────────────────────────────\n  • Vraagt met C-FIND elk object in het onderzoek op\n  • Haalt het onderzoek op met C-GET of C-MOVE en laat schade intact\n  • Vraagt ontbrekende objecten één voor één op om de boosdoener te vinden\n  • Controleert elk object: beschadigde of ontbrekende frames, verkeerde UID's,\n    onleesbare tags\n  • Vindt leveranciersspecifieke SOP classes en ongebruikelijke compressie\n\n─── Beelden, objecten en frames ─────────────────────────────\nEen bewegend beeld is één DICOM-object met veel frames. Een echo met 46\nobjecten heeft al snel 1600 frames. Een PACS kan dan 1600 beelden tonen terwijl\neen verzending terecht 46 meldt. De diagnose toont beide aantallen.\n\n─── Tips ────────────────────────────────────────────────────\n• C-GET heeft geen instelling nodig, maar niet elk archief ondersteunt het.\n  Voor C-MOVE moet het archief de AE-title, het adres en de poort van deze tool\n  kennen. Draait de DICOM Ontvanger, dan wordt die gebruikt; andere afzenders\n  merken daar niets van.\n• De bestemming kan deze tool anders behandelen dan uw PACS, omdat veel\n  systemen instellingen per afzender hebben.\n• Het rapport bevat geen patiëntnaam of -ID, maar wel de Study UID.",
     "section_order_import": "Import bij order",
     "body_order_import": "Koppel beelden van buiten aan een order uit de werklijst en stuur ze naar het\nPACS. De beelden staan al in het PACS (zonder order, in Sectra \"missing RIS\"),\nof komen van een cd of map.\n\n─── Werkwijze ────────────────────────────────────────────\n1. Staan ze al in het PACS: zoek het onderzoek, vink het aan en klik op\n   \"Aangevinkte ophalen\". Van een cd: kies de cd of map; alles wat geen\n   DICOM-beeld is wordt overgeslagen.\n2. Controleer welke onderzoeken bij \"Klaar om te koppelen\" zijn aangevinkt.\n3. Kies de order uit de werklijst. De patiënt in de beelden komt naast die in\n   de order te staan.\n4. Kies het PACS en klik op \"Koppelen en versturen\".\n\n─── Beelden die al in het PACS staan ─────────────────────\n• Ophalen gaat met C-GET. Biedt het PACS dat niet aan, dan met C-MOVE; het PACS\n  moet deze tool dan kennen als bestemming.\n• \"Missing RIS\" is een status in Sectra zelf en is niet via DICOM te zien.\n  Zoek dus op naam, datum of patiënt-ID.\n• Het origineel wordt niet gewijzigd of verwijderd. Tot het is opgeruimd staat\n  het onderzoek er twee keer.\n• Na het versturen wordt gevraagd of het PACS alle nieuwe beelden toont, en of\n  er bij het origineel intussen beelden zijn bijgekomen.\n• Ontbreken er beelden na het ophalen, dan moet je dat eerst bevestigen.\n\n─── Andere patiënt? ──────────────────────────────────────\nEr komt een waarschuwing als geboortedatum, geslacht of achternaam elkaar\ntegenspreken, of als naam of geboortedatum niet te vergelijken is. Je moet dan\nbevestigen dat het dezelfde patiënt is; dat komt in de auditlog.\nAlleen een ander patiënt-ID is normaal bij beelden van elders.\n\n─── Wat verandert er in de beelden ───────────────────────\n• Naam, patiënt-ID, geboortedatum, geslacht, accession number en de Study\n  Instance UID komen uit de order.\n• Series en beelden krijgen nieuwe UID's, omdat het PACS de originelen al kan\n  hebben. Dezelfde cd nog eens importeren bij dezelfde order geeft dezelfde\n  UID's, dus geen dubbele beelden.\n• De onderzoeksdatum en de rest blijven zoals ze waren. De oude waarden blijven\n  in het beeld bewaard, in de Original Attributes Sequence.\n• Met \"Oorspronkelijke Study Instance UID behouden\" blijven alle UID's gelijk.\n  Dat kan niet bij beelden uit het PACS: het origineel staat daar nog.\n\nDe bestanden worden na het versturen van de server verwijderd, of na 4 uur.",
     "section_monitoring": "Verbindingstest en bewaking",
@@ -467,7 +494,19 @@
     "no_presets": "Geen externe AE-presets geconfigureerd. Voeg ze toe in Instellingen.",
     "ae_reachable": "✓ bereikbaar",
     "ae_failed": "✗ {message}",
-    "ae_error": "✗ netwerkfout"
+    "ae_error": "✗ netwerkfout",
+    "hl7_listener": "HL7-listener",
+    "relay_active": "{n} van {total} actief",
+    "relay_none": "Geen pipelines",
+    "objects": "{n} beeld(en)",
+    "open": "Openen",
+    "alert_node": "{name} antwoordt niet",
+    "alert_since": "Sinds {time}.",
+    "alert_quarantine": "{n} beeld(en) in quarantaine: {name}",
+    "alert_quarantine_text": "Deze beelden zijn tegengehouden en niet verstuurd.",
+    "alert_listen": "Relay {name} kan niet ontvangen",
+    "alert_send": "Relay {name}: verzenden mislukt",
+    "alert_waiting": "{n} beeld(en) wachten."
   },
   "inspector": {
     "title": "DICOM Bestandsinspector",

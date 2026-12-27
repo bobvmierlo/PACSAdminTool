@@ -4,7 +4,7 @@
 // 2. Tab navigation
 // ─────────────────────────────────────────────────────────────────
 
-// The default menu bar: [tab, hidden under Advanced]. Keep the order the same
+// The default menu: [tab, hidden under Advanced]. Keep the order the same
 // as the buttons in index.html. Users can change both under My Preferences;
 // their choice is stored as nav_layout {order: [...], advanced: [...]}.
 const NAV_DEFAULT = [
@@ -25,7 +25,17 @@ const NAV_DEFAULT = [
 // These cannot be hidden: the start page, and the way back to this choice.
 const NAV_FIXED = ["dashboard", "settings"];
 
-/** The user's menu bar as [{id, advanced}]. Tabs the saved layout does not
+// Headings in the menu (nav.group_*). Tabs without a group get no heading.
+const NAV_GROUPS = {
+  find:  ["cfind", "dmwl", "diagnose"],
+  send:  ["cstore", "order_import", "commit", "iocm", "scp", "dicomweb", "hl7"],
+  files: ["inspector", "validator", "sr_viewer", "dicomize", "kos_creator", "dicomdir"],
+  deid:  ["anonymizer", "relay", "uid_remap"],
+};
+// The last tabs of the menu stand at the bottom when they are these.
+const NAV_END = ["settings", "logs", "help", "about"];
+
+/** The user's menu as [{id, advanced}]. Tabs the saved layout does not
  *  know (added in a later version) go after their neighbour in the default. */
 function navLayout() {
   const saved    = userSettings.nav_layout || {};
@@ -49,7 +59,8 @@ function _tabBtn(name) {
 }
 
 function _tabLabel(name) {
-  return _tabBtn(name).textContent.trim();
+  const btn = _tabBtn(name);
+  return (btn.querySelector("[data-i18n]") || btn).textContent.trim();
 }
 
 function showTab(name) {
@@ -57,18 +68,23 @@ function showTab(name) {
 
   // Hide all panels and deactivate all buttons
   document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
-  document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+  document.querySelectorAll(".tab-btn").forEach(b => {
+    b.classList.remove("active");
+    b.removeAttribute("aria-current");
+  });
 
   // Show the chosen panel and mark its button active
   document.getElementById("tab-" + name).classList.add("active");
   _tabBtn(name).classList.add("active");
+  _tabBtn(name).setAttribute("aria-current", "page");
   // The open tab always has its button, also when it belongs under Advanced
   // and was opened from another tab.
   applyTabVisibility();
   _tabBtn(name).scrollIntoView({ block: "nearest", inline: "nearest" });
 
-  // Update mobile nav label and close the drawer
-  document.getElementById("mobile-tab-label").textContent = _tabLabel(name);
+  // Page title; on a phone also close the menu
+  document.getElementById("page-title").textContent = _tabLabel(name);
+  document.getElementById("tab-content").scrollTop = 0;
   document.getElementById("tab-bar").classList.remove("mobile-open");
 
   localStorage.setItem("activeTab", name);
@@ -81,11 +97,40 @@ function showTab(name) {
   if (name === "diagnose")  diagInit();
 }
 
-/** Put the buttons in the user's order. */
+function _navGroup(id) {
+  return Object.keys(NAV_GROUPS).find(g => NAV_GROUPS[g].includes(id)) || "";
+}
+
+/** Put the buttons in the user's order: the tabs under their headings, the
+ *  tabs under Advanced after its button, and the program tabs at the bottom. */
 function applyNavLayout() {
-  const bar    = document.getElementById("tab-bar");
-  const toggle = document.getElementById("advanced-tabs-toggle");
-  navLayout().forEach(({ id }) => bar.insertBefore(_tabBtn(id), toggle));
+  const layout = navLayout();
+  const main   = layout.filter(t => !t.advanced).map(t => t.id);
+  const end    = [];
+  while (main.length && NAV_END.includes(main[main.length - 1])) end.unshift(main.pop());
+
+  // Headings only make sense while every group is in one piece.
+  const starts   = main.filter((id, i) => !i || _navGroup(id) !== _navGroup(main[i - 1]));
+  const groups   = starts.map(_navGroup);
+  const headings = new Set(groups).size === groups.length && groups.lastIndexOf("") <= 0;
+
+  const nodes = [];
+  main.forEach(id => {
+    const group = _navGroup(id);
+    if (headings && group && starts.includes(id)) {
+      const title = document.createElement("div");
+      title.className = "nav-group";
+      title.textContent = i18n("nav.group_" + group);
+      nodes.push(title);
+    }
+    nodes.push(_tabBtn(id));
+  });
+  const advanced = layout.filter(t => t.advanced).map(t => _tabBtn(t.id));
+  const last     = end.map(_tabBtn);
+  // Look the buttons up first: replaceChildren takes them out of the page.
+  document.getElementById("nav-main").replaceChildren(...nodes);
+  document.getElementById("nav-advanced").replaceChildren(...advanced);
+  document.getElementById("nav-end").replaceChildren(...last);
   applyTabVisibility();
 }
 
@@ -98,7 +143,7 @@ function applyTabVisibility() {
   });
   const toggle = document.getElementById("advanced-tabs-toggle");
   toggle.style.display = hidden.length ? "" : "none";
-  toggle.textContent = (show ? "\u25BE " : "\u25B8 ") + i18n("nav.advanced");
+  document.getElementById("nav-sign").textContent = show ? "\u2212" : "+";
   toggle.title = i18n("nav.advanced_tip", { tabs: hidden.map(_tabLabel).join(" · ") });
   toggle.setAttribute("aria-expanded", String(show));
   // Sync the My Preferences checkbox
@@ -106,7 +151,7 @@ function applyTabVisibility() {
   if (cb) cb.checked = show;
 }
 
-// Called by the "▸ Advanced" button in the tab bar (toggles)
+// Called by the "▸ Advanced" button in the menu (toggles)
 async function toggleAdvancedTabs() {
   userSettings.show_advanced_tabs = !userSettings.show_advanced_tabs;
   applyTabVisibility();
@@ -120,7 +165,7 @@ async function setAdvancedTabsFromCheckbox(cb) {
   await _patchUserSettings({ show_advanced_tabs: userSettings.show_advanced_tabs });
 }
 
-// ── Menu bar editor (Settings → My Preferences) ──────────────────
+// ── Menu editor (Settings → My Preferences) ──────────────────
 
 let _navSaveTimer = null;
 

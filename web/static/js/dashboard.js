@@ -4,6 +4,75 @@
 // Dashboard
 // ─────────────────────────────────────────────────────────────────
 
+// What needs attention, by source; every source replaces only its own part.
+const _dashAlerts = { nodes: [], relay: [], echo: {} };
+
+function renderDashAlerts() {
+  const box = document.getElementById("dash-alerts");
+  // A node that both the monitoring and a manual test report is shown once.
+  const known  = new Set(_dashAlerts.nodes.map(a => a.key));
+  const manual = Object.values(_dashAlerts.echo).filter(a => !known.has(a.key));
+  box.replaceChildren(...[..._dashAlerts.nodes, ...manual, ..._dashAlerts.relay].map(a => {
+    const row = document.createElement("div");
+    row.className = "dash-alert";
+    row.innerHTML = `<div><b>${escapeHtml(a.title)}</b>${escapeHtml(a.text)}</div>
+      <button class="btn">${escapeHtml(i18n(a.ae ? "conntest.button" : "dashboard.open"))}</button>`;
+    row.querySelector("button").onclick = () => (a.ae ? openConnTest(a.ae) : showTab("relay"));
+    return row;
+  }));
+}
+
+function _dashNodeAlert(name, ae, text) {
+  return { key: _aeKey(ae), title: i18n("dashboard.alert_node", { name: name || ae.ae_title }), text,
+           ae: { ae_title: ae.ae_title, host: ae.host, port: ae.port } };
+}
+
+/** The outcome of "Test all": a node that does not answer needs attention. */
+function dashEchoResult(ae, ok, message) {
+  if (ok) delete _dashAlerts.echo[_aeKey(ae)];
+  else _dashAlerts.echo[_aeKey(ae)] = _dashNodeAlert(ae.name, ae, `${now()} ${message || ""}`);
+  renderDashAlerts();
+}
+
+/** Relay and quarantine tiles, and the relay's problems. */
+async function refreshDashRelay() {
+  let list = [];
+  try {
+    const data = await (await fetch("/api/relay/pipelines")).json();
+    if (!data.ok) return;
+    list = data.pipelines;
+  } catch { return; }
+  const on     = list.filter(p => p.enabled);
+  const active = on.filter(p => p.status?.listening).length;
+  const held   = p => p.status?.queues?.quarantine || 0;
+  const total  = list.reduce((n, p) => n + held(p), 0);
+  const relay  = document.getElementById("dash-relay-status");
+  relay.textContent = list.length ? i18n("dashboard.relay_active", { n: active, total: list.length })
+                                  : i18n("dashboard.relay_none");
+  relay.className = !on.length ? "" : active === on.length ? "ok" : "err";
+  const quarantine = document.getElementById("dash-quarantine");
+  quarantine.textContent = i18n("dashboard.objects", { n: total });
+  quarantine.className = total ? "err" : "ok";
+
+  const alerts = [];
+  list.forEach(p => {
+    const st = p.status || {};
+    if (p.enabled && st.listen_error) {
+      alerts.push({ title: i18n("dashboard.alert_listen", { name: p.name }), text: st.listen_error });
+    }
+    if (st.stats?.send_failures_in_a_row) {
+      alerts.push({ title: i18n("dashboard.alert_send", { name: p.name }),
+        text: `${i18n("dashboard.alert_waiting", { n: st.queues?.outgoing || 0 })} ${st.stats.last_send_error || ""}` });
+    }
+    if (held(p)) {
+      alerts.push({ title: i18n("dashboard.alert_quarantine", { n: held(p), name: p.name }),
+                    text: i18n("dashboard.alert_quarantine_text") });
+    }
+  });
+  _dashAlerts.relay = alerts;
+  renderDashAlerts();
+}
+
 async function loadDashboard() {
   try {
     const res  = await fetch("/api/dashboard");
@@ -13,12 +82,12 @@ async function loadDashboard() {
     // Services
     const scpEl  = document.getElementById("dash-scp-status");
     const hl7El  = document.getElementById("dash-hl7-status");
-    scpEl.className = data.scp_running ? "badge-ok" : "badge-err";
+    scpEl.className   = data.scp_running ? "ok" : "";
     scpEl.textContent = data.scp_running
-      ? `Running (${data.scp_ae || ""})`
-      : "Stopped";
-    hl7El.className   = data.hl7_running ? "badge-ok" : "badge-err";
-    hl7El.textContent = data.hl7_running ? "Running" : "Stopped";
+      ? `${i18n("common.running")} (${data.scp_ae || ""})`
+      : i18n("common.stopped");
+    hl7El.className   = data.hl7_running ? "ok" : "";
+    hl7El.textContent = i18n(data.hl7_running ? "common.running" : "common.stopped");
 
     // AE table — combine system presets (from server) with user presets
     const tbody = document.getElementById("dash-ae-tbody");
@@ -152,6 +221,7 @@ async function doBatchEcho() {
       if (badge) { badge.className = d.ok ? "badge-ok" : "badge-err"; badge.textContent = d.ok ? "OK" : "Fail"; }
       if (msg)   msg.textContent = d.message || "";
       _setAEHealth(ae, d.ok ? "ok" : "err");
+      dashEchoResult(ae, d.ok, d.message);
     } catch {
       if (badge) { badge.className = "badge-err"; badge.textContent = "Err"; }
     }
@@ -171,7 +241,10 @@ socket.on("batch_echo_result", data => {
   }
   if (msg) msg.textContent = data.message || "";
   const ae = (appConfig.remote_aes || []).find(a => a.ae_title === data.ae_title);
-  if (ae) _setAEHealth(ae, data.ok ? "ok" : "err");
+  if (ae) {
+    _setAEHealth(ae, data.ok ? "ok" : "err");
+    dashEchoResult(ae, data.ok, data.message);
+  }
 });
 
 socket.on("batch_echo_done", () => {
