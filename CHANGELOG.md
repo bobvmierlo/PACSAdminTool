@@ -1,5 +1,23 @@
 # Changelog
 
+## v5.0.0 — 2026-12-27
+
+### Fixed — [#191](https://github.com/bobvmierlo/PACSAdminTool/pull/191)
+
+- On a phone, the menu in the web version had no close button.
+
+### New — [#191](https://github.com/bobvmierlo/PACSAdminTool/pull/191)
+
+- **Menu on the left** — the web version's pages are now in a menu on the left, grouped into search, send and receive, files, and de-identify, so tabs such as Settings no longer drop off the screen.
+- **Your own menu** — under Settings → My Preferences each user chooses the order of the pages and which ones only appear under Advanced. Dashboard and Settings always stay visible.
+- **Dashboard shows problems first** — a node that does not answer, a relay that cannot receive or send, and images in quarantine appear at the top, followed by the state of the receiver, HL7 listener, relay and quarantine.
+
+### Improved — [#191](https://github.com/bobvmierlo/PACSAdminTool/pull/191)
+
+- **Compact search page** — the archive and common search fields take up less space, so results are in view right away. Study UID, extra tags and query level are behind "More fields", saved and recent searches are together, and Retrieve, Diagnose and DICOM tags appear once a study is selected.
+- **Archive selection** — with a preset chosen, every page shows the node on one line; Change opens the fields.
+- **Activity log** — shows only the newest line until you open it.
+
 ## v4.0.0 — 2026-12-26
 
 ### Fixed — [#190](https://github.com/bobvmierlo/PACSAdminTool/pull/190)
