@@ -19,19 +19,19 @@ function _applyWsStatus(state) {
   if (!el) return;
   switch (state) {
     case "connected":
-      el.textContent = "⬤ " + i18n("common.connected");
+      el.textContent = "● " + i18n("common.connected");
       el.style.color = "#15803d";
       break;
     case "reconnecting":
-      el.textContent = "⬤ " + i18n("common.reconnecting");
+      el.textContent = "● " + i18n("common.reconnecting");
       el.style.color = "#b45309";
       break;
     case "disconnected":
-      el.textContent = "⬤ " + i18n("common.disconnected");
+      el.textContent = "● " + i18n("common.disconnected");
       el.style.color = "#dc2626";
       break;
     default: // "connecting"
-      el.textContent = "⬤ " + i18n("common.connecting");
+      el.textContent = "● " + i18n("common.connecting");
       el.style.color = "#aaa";
   }
 }

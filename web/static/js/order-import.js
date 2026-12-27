@@ -124,6 +124,7 @@ async function oiFetch() {
       for (const f of ["preset", "ae", "host", "port", "calling-ae"]) {
         document.getElementById(`oi-${f}`).value = document.getElementById(`oisrc-${f}`).value;
       }
+      aeSyncSelector("oi");
     }
   } catch (e) {
     if (_oiStopped) _oiImport = null;

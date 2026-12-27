@@ -1,5 +1,7 @@
 """Authentication routes: login, logout, setup, user management."""
 
+import re
+
 from flask import Blueprint, jsonify, redirect, request, send_from_directory, session, current_app
 
 from web.auth import (
@@ -213,6 +215,17 @@ def users_change_password(username):
 
 # ── Per-user settings ─────────────────────────────────────────────────────────
 
+def _valid_nav_layout(value) -> bool:
+    """{} or {"order": [...], "advanced": [...]} with short tab names.
+
+    Which tabs exist is up to the page; it skips names it does not know.
+    """
+    return isinstance(value, dict) and set(value) <= {"order", "advanced"} and all(
+        isinstance(names, list) and len(names) <= 100
+        and all(isinstance(n, str) and re.fullmatch(r"[a-z0-9_]{1,40}", n) for n in names)
+        for names in value.values())
+
+
 @bp.route("/api/user/settings", methods=["GET"])
 @require_login
 def user_settings_get():
@@ -236,6 +249,9 @@ def user_settings_save():
         return jsonify({"ok": False, "error": f"Unknown setting(s): {sorted(unknown)}"}), 400
     if "show_advanced_tabs" in patch and not isinstance(patch["show_advanced_tabs"], bool):
         return jsonify({"ok": False, "error": "'show_advanced_tabs' must be a boolean."}), 400
+    if "nav_layout" in patch and not _valid_nav_layout(patch["nav_layout"]):
+        return jsonify({"ok": False, "error": "'nav_layout' must hold 'order' and "
+                        "'advanced', both a list of tab names."}), 400
     for list_key in ("remote_aes", "dicomweb_presets", "cfind_presets"):
         if list_key in patch and not isinstance(patch[list_key], list):
             return jsonify({"ok": False, "error": f"'{list_key}' must be a list."}), 400

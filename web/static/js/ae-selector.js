@@ -19,7 +19,7 @@ const AE_SELECTORS = [
 function buildAESelector(containerId, prefix, { calling = true } = {}) {
   const container = document.getElementById(containerId);
   container.innerHTML = `
-    <div class="ae-selector">
+    <div class="ae-selector" id="${prefix}-selector">
       <div class="field preset-field">
         <label>${i18n("common.preset")}</label>
         <div style="display:flex;align-items:center;gap:6px">
@@ -29,14 +29,38 @@ function buildAESelector(containerId, prefix, { calling = true } = {}) {
           <span class="ae-dot" id="${prefix}-ae-dot" title=""></span>
         </div>
       </div>
+      <span class="ae-line" id="${prefix}-ae-line"></span>
+      <div class="ae-fields">
       <div class="field"><label>${i18n("common.ae_title")}</label><input id="${prefix}-ae" value="REMOTE_AE"></div>
       <div class="field"><label>${i18n("common.host")}</label><input id="${prefix}-host" value="127.0.0.1"></div>
       <div class="field" style="max-width:90px"><label>${i18n("common.port")}</label><input id="${prefix}-port" type="number" min="1" max="65535" value="104"></div>
       ${calling ? `<div class="field"><label title="${escapeHtml(i18n("common.calling_ae_hint"))}">${i18n("common.calling_ae")}</label>
         <input id="${prefix}-calling-ae" title="${escapeHtml(i18n("common.calling_ae_hint"))}"
-               placeholder="${escapeHtml((appConfig.local_ae || {}).ae_title || "")}"></div>
-      <div class="field" style="flex:0 0 auto; align-self:flex-end"><button class="btn" onclick="openConnTest(getAE('${prefix}'))">${i18n("conntest.button")}</button></div>` : ""}
+               placeholder="${escapeHtml((appConfig.local_ae || {}).ae_title || "")}"></div>` : ""}
+      </div>
+      <div class="ae-buttons">
+        ${calling ? `<button class="btn" onclick="openConnTest(getAE('${prefix}'))">${i18n("conntest.button")}</button>` : ""}
+        <button class="btn ae-line" onclick="aeShowFields('${prefix}')">${i18n("common.change")}</button>
+      </div>
     </div>`;
+  // Fields changed by hand no longer belong to the chosen preset.
+  ["ae", "host", "port"].forEach(f => document.getElementById(`${prefix}-${f}`)
+    .addEventListener("input", () => { document.getElementById(`${prefix}-preset`).value = ""; }));
+}
+
+/** One line when a preset is chosen, all fields otherwise. */
+function aeSyncSelector(prefix) {
+  const value = f => document.getElementById(`${prefix}-${f}`)?.value.trim() || "";
+  const calling = value("calling-ae");
+  document.getElementById(`${prefix}-ae-line`).textContent =
+    `${value("ae")}, ${value("host")}:${value("port")}` +
+    (calling ? ` · ${i18n("common.calling_ae")}: ${calling}` : "");
+  document.getElementById(`${prefix}-selector`).classList.toggle("closed", !!value("preset"));
+}
+
+function aeShowFields(prefix) {
+  document.getElementById(`${prefix}-selector`).classList.remove("closed");
+  document.getElementById(`${prefix}-ae`).focus();
 }
 
 // Refresh all preset <select> elements with current config
@@ -71,6 +95,9 @@ function refreshAllPresetDropdowns() {
       sel.appendChild(grp);
     }
     sel.value = current;  // restore previous selection if still valid
+    if (sel.selectedIndex < 0) sel.value = "";
+    const prefix = sel.id.slice(0, -"-preset".length);
+    if (document.getElementById(prefix + "-selector")) aeSyncSelector(prefix);
   });
   document.querySelectorAll("input[id$='-calling-ae']").forEach(el => {
     el.placeholder = (appConfig.local_ae || {}).ae_title || "";
@@ -81,7 +108,7 @@ function refreshAllPresetDropdowns() {
 
 function loadPreset(prefix) {
   const val  = document.getElementById(prefix + "-preset").value;
-  if (!val) return;
+  if (!val) { aeSyncSelector(prefix); return; }
   let ae;
   if (val.startsWith("usr:")) {
     const name = val.slice(4);
@@ -94,6 +121,7 @@ function loadPreset(prefix) {
   document.getElementById(prefix + "-ae").value   = ae.ae_title;
   document.getElementById(prefix + "-host").value = ae.host;
   document.getElementById(prefix + "-port").value = ae.port;
+  aeSyncSelector(prefix);
   // Sync health dot key and restore any cached health state
   const dot = document.getElementById(prefix + "-ae-dot");
   if (dot) {

@@ -74,7 +74,7 @@
   // ── Log box upgrades: add auto-scroll toggle to every log box ────────
   document.querySelectorAll(".log-box").forEach(box => {
     const card = box.closest(".card");
-    if (!card) return;
+    if (!card || !box.id.startsWith("log-")) return;
     const h3 = card.querySelector("h3");
     if (!h3) return;
     // Replace plain <h3> with a flex header row containing the toggle
@@ -83,9 +83,17 @@
     const title = document.createElement("span");
     title.textContent = h3.textContent;
     title.setAttribute("data-i18n", h3.getAttribute("data-i18n") || "");
-    title.style.cssText = h3.style.cssText || "";
-    title.className = h3.className;
+    title.className = "log-title";
     header.appendChild(title);
+    // Closed, the card shows only the newest line; the choice is remembered
+    const last = document.createElement("span");
+    last.className = "log-last";
+    header.appendChild(last);
+    new MutationObserver(() => {
+      const line = box.lastElementChild;
+      last.textContent = line ? line.textContent.trim() : "";
+      last.className = "log-last " + (line ? line.className : "");
+    }).observe(box, { childList: true });
     // Auto-scroll label + checkbox
     const toggleLabel = document.createElement("label");
     toggleLabel.className = "log-scroll-toggle";
@@ -99,6 +107,23 @@
     toggleLabel.appendChild(cb);
     toggleLabel.appendChild(lbl);
     header.appendChild(toggleLabel);
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "log-toggle";
+    const setOpen = open => {
+      card.classList.toggle("closed", !open);
+      toggle.textContent = i18n(open ? "common.hide_log" : "common.show_log");
+      toggle.setAttribute("aria-expanded", String(open));
+      if (open && cb.checked) box.scrollTop = box.scrollHeight;
+    };
+    toggle.addEventListener("click", () => {
+      const open = card.classList.contains("closed");
+      localStorage.setItem("open-" + box.id, open ? "1" : "");
+      setOpen(open);
+    });
+    header.appendChild(toggle);
+    card.classList.add("log-card");
+    setOpen(localStorage.getItem("open-" + box.id) === "1");
     h3.parentNode.insertBefore(header, h3);
     h3.remove();
   });
@@ -177,6 +202,7 @@
       if (el && saved[id] !== undefined) el.value = saved[id];
     });
   } catch { /* ignore */ }
+  cfindShowUsedFields();
   // Save on any change
   function _saveFormFields() {
     const snap = {};

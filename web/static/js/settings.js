@@ -8,8 +8,6 @@ let appConfig    = {};  // full system config from /api/config
 let userSettings = {};  // per-user settings from /api/user/settings
 let _currentUser = null; // {username, role} or null
 
-const ADVANCED_TABS = ["commit", "iocm", "kos_creator", "uid_remap", "dicomweb"];
-
 /** POST a partial patch to /api/config (only the keys provided). */
 async function _patchConfig(patch) {
   try {
@@ -27,16 +25,18 @@ async function _patchConfig(patch) {
   }
 }
 
-/** POST a partial patch to /api/user/settings. No-op if not logged in. */
+/** POST a partial patch to /api/user/settings. No-op if not logged in.
+ *  Returns whether the settings were saved. */
 async function _patchUserSettings(patch) {
-  if (!_currentUser) return;
+  if (!_currentUser) return false;
   try {
-    await fetch("/api/user/settings", {
+    const res = await fetch("/api/user/settings", {
       method:  "POST",
       headers: { "Content-Type": "application/json" },
       body:    JSON.stringify(patch),
     });
-  } catch { /* ignore */ }
+    return res.ok;
+  } catch { return false; }
 }
 
 // Called once on page load to populate all forms with saved settings
@@ -209,6 +209,7 @@ function renderMyPreferences() {
   // Sync advanced-tabs checkbox
   const cb = document.getElementById("pref-show-advanced-tabs");
   if (cb) cb.checked = userSettings.show_advanced_tabs || false;
+  renderNavEditor();
 
   // Render My DICOM AE Presets table
   const aeBody = document.getElementById("my-ae-presets-tbody");

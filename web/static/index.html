@@ -32,69 +32,88 @@
     body {
       font-family: "Segoe UI", system-ui, sans-serif;
       font-size: 14px;
-      background: #f5f5f5;
-      color: #1a1a1a;
+      background: #fff;
+      color: #1b2838;
       height: 100vh;
       display: flex;
       flex-direction: column;
     }
 
-    /* ── Top header bar ───────────────────────────────────────────── */
+    /* ── Page frame: menu on the left, the page on the right ──────── */
+    #shell { flex: 1; min-height: 0; display: flex; }
+    #main  { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+
+    /* ── Header: page title and session ───────────────────────────── */
     #header {
-      background: #fff;
-      border-bottom: 1px solid #e0e0e0;
-      padding: 0 20px;
-      height: 44px;
+      padding: 16px 24px 4px;
       display: flex;
       align-items: center;
       gap: 16px;
       flex-shrink: 0;
     }
-    #header h1 { font-size: 15px; font-weight: 600; }
-    #header span { color: #888; font-size: 13px; }
+    #header h1 { font-size: 24px; font-weight: 700; line-height: 1.25; min-width: 0; }
+    #header span { color: #46566a; font-size: 13px; }
+    #nav-open { display: none; }
 
-    /* ── Tab navigation ───────────────────────────────────────────── */
+    /* ── Menu ─────────────────────────────────────────────────────── */
     #tab-bar {
-      background: #fff;
-      border-bottom: 1px solid #e0e0e0;
-      display: flex;
-      overflow-x: auto;
-      flex-shrink: 0;
+      width: 232px; flex-shrink: 0;
+      background: #14233a;
+      padding: 16px 12px;
+      display: flex; flex-direction: column; gap: 1px;
+      overflow-y: auto;
+      scrollbar-width: thin; scrollbar-color: #3a4d69 transparent;
     }
+    #nav-brand {
+      display: flex; align-items: center; justify-content: space-between;
+      color: #fff; font-size: 17px; font-weight: 700; padding: 0 10px 10px;
+    }
+    #nav-close { display: none; }
+    #nav-main, #nav-advanced, #nav-end { display: flex; flex-direction: column; gap: 1px; flex-shrink: 0; }
+    #nav-end { margin-top: auto; }
+    #nav-end:not(:empty) { border-top: 1px solid #2b3d58; padding-top: 8px; }
+    .nav-group { font-size: 12px; color: #94a6bd; padding: 12px 10px 3px; }
     .tab-btn {
-      padding: 10px 18px;
-      border: none;
-      background: none;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      width: 100%; min-height: 30px; padding: 4px 10px; flex-shrink: 0;
+      border: none; border-radius: 6px;
+      background: none; color: #c9d5e4;
+      font: inherit; font-size: 14px; text-align: left;
       cursor: pointer;
-      font-size: 13px;
-      color: #555;
-      border-bottom: 2px solid transparent;
-      white-space: nowrap;
-      transition: color 0.15s;
     }
-    .tab-btn:hover  { color: #1a1a1a; background: #f8f8f8; }
-    .tab-btn.active { color: #2b6cb0; border-bottom-color: #2b6cb0; font-weight: 600; }
+    .tab-btn small { font-size: 11px; color: #94a6bd; white-space: nowrap; }
+    .tab-btn:hover  { background: #20334f; color: #fff; }
+    .tab-btn.active { background: #1f5fa8; color: #fff; font-weight: 600; }
+    .tab-btn.active small { color: #dbe8f7; }
+    .tab-btn:focus-visible { outline: 2px solid #8fc1f7; outline-offset: -2px; }
+    #advanced-tabs-toggle { border: 1px solid #3a4d69; margin: 12px 0 4px; min-height: 34px; color: #e4ecf6; }
+    /* Menu bar editor (Settings → My Preferences) */
+    #nav-editor { list-style: none; border: 1px solid #e0e0e0; border-radius: 3px; max-width: 560px; }
+    #nav-editor li {
+      display: flex; align-items: center; gap: 8px; padding: 4px 10px;
+      border-bottom: 1px solid #f0f0f0; font-size: 13px;
+    }
+    #nav-editor li:last-child { border-bottom: none; }
+    #nav-editor li.dragging { opacity: 0.4; }
+    #nav-editor .nav-grip { cursor: grab; color: #aaa; }
+    #nav-editor .nav-name { flex: 1; min-width: 0; }
+    #nav-editor .btn { padding: 2px 8px; font-size: 12px; }
+    #nav-editor select { width: auto; }
 
     /* ── Tab content panels ───────────────────────────────────────── */
     #tab-content { flex: 1; overflow-y: auto; }
-    .tab-panel { display: none; padding: 20px; width: 100%; box-sizing: border-box; }
+    .tab-panel { display: none; padding: 16px 24px 24px; width: 100%; box-sizing: border-box; }
     .tab-panel.active { display: block; }
 
     /* ── Generic layout helpers ───────────────────────────────────── */
     .card {
       background: #fff;
-      border: 1px solid #e0e0e0;
-      border-radius: 4px;
-      padding: 16px;
+      border: 1px solid #d5dde6;
+      border-radius: 8px;
+      padding: 14px 16px;
       margin-bottom: 14px;
     }
-    .card h3 {
-      font-size: 12px;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: #888;
-      margin-bottom: 12px;
-    }
+    .card h3 { font-size: 15px; font-weight: 600; color: #1b2838; margin-bottom: 10px; }
     .readonly-notice {
       background: #fffbeb;
       border: 1px solid #fcd34d;
@@ -126,10 +145,10 @@
       font-family: inherit;
       font-size: 13px;
       padding: 6px 8px;
-      border: 1px solid #d0d0d0;
-      border-radius: 3px;
+      border: 1px solid #b9c5d3;
+      border-radius: 6px;
       background: #fff;
-      color: #1a1a1a;
+      color: #1b2838;
       width: 100%;
     }
     input:focus, select:focus, textarea:focus {
@@ -141,15 +160,16 @@
     /* ── Buttons ──────────────────────────────────────────────────── */
     .btn {
       padding: 7px 16px;
-      border: 1px solid #d0d0d0;
-      border-radius: 3px;
-      background: #f0f0f0;
-      color: #1a1a1a;
+      border: 1px solid #b9c5d3;
+      border-radius: 6px;
+      background: #fff;
+      color: #1b2838;
       cursor: pointer;
       font-size: 13px;
+      font-weight: 600;
       white-space: nowrap;
     }
-    .btn:hover  { background: #e4e4e4; }
+    .btn:hover  { background: #eef3f8; }
     .btn.primary { background: #2b6cb0; color: #fff; border-color: #2b6cb0; }
     .btn.primary:hover { background: #245a99; }
     .btn.danger  { background: #dc2626; color: #fff; border-color: #dc2626; }
@@ -200,12 +220,12 @@
     /* ── Result tables ────────────────────────────────────────────── */
     .result-table-wrap {
       overflow-x: auto;
-      border: 1px solid #e0e0e0;
-      border-radius: 3px;
+      border: 1px solid #d5dde6;
+      border-radius: 6px;
     }
     table { border-collapse: collapse; width: 100%; font-size: 13px; }
     th {
-      background: #f0f0f0;
+      background: #f3f6f9;
       text-align: left;
       padding: 7px 10px;
       font-weight: 600;
@@ -326,8 +346,60 @@
 
     /* ── AE selector widget ───────────────────────────────────────── */
     .ae-selector { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
-    .ae-selector .field { min-width: 120px; }
-    .ae-selector .preset-field { min-width: 180px; }
+    .ae-selector .field { flex: 1 1 110px; max-width: 220px; }
+    .ae-selector .preset-field { flex: 0 1 200px; }
+    /* With a preset chosen the node is one line; Change shows the fields */
+    .ae-selector .ae-fields { display: contents; }
+    .ae-selector.closed { align-items: center; }
+    .ae-selector.closed .ae-fields, .ae-selector:not(.closed) .ae-line { display: none; }
+    .ae-line { font-size: 13px; color: #46566a; overflow-wrap: anywhere; }
+    .ae-selector .ae-buttons { display: flex; gap: 8px; margin-left: auto; }
+
+    /* Search tab */
+    #cfind-fields { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+    #cfind-fields .field { flex: 1 1 130px; }
+    #cfind-fields .field.date { flex: 0 1 140px; }
+    #cfind-fields .field.short { flex: 0 1 110px; }
+    .more > summary { display: inline-block; cursor: pointer; font-size: 13px; color: #1f5fa8; text-decoration: underline; margin-top: 10px; list-style: none; }
+    .more > summary::-webkit-details-marker { display: none; }
+    .more-row { display: flex; flex-wrap: wrap; gap: 0 20px; }
+    .more[open] { flex-basis: 100%; }
+    .more-body { margin-top: 10px; }
+    #cfind-actions {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+      background: #e6f0fb; border-radius: 6px; padding: 8px 12px; margin-bottom: 10px; font-size: 13px;
+    }
+    #cfind-actions[hidden] { display: none; }
+    #cfind-actions .btn-row { gap: 8px; }
+    #cfind-sel-count { font-weight: 600; }
+
+    /* Dashboard */
+    .dash-alert {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px;
+      background: #fdecea; border-radius: 8px; padding: 12px 16px; margin-bottom: 10px; font-size: 13px;
+    }
+    .dash-alert b { display: block; font-size: 15px; color: #8c1d18; }
+    #dash-alerts:not(:empty) { margin-bottom: 16px; }
+    #dash-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 14px; }
+    .dash-tile {
+      font: inherit; text-align: left; cursor: pointer; background: #fff; color: #1b2838;
+      border: 1px solid #d5dde6; border-radius: 8px; padding: 12px 16px;
+    }
+    .dash-tile:hover { background: #f3f6f9; }
+    .dash-tile span { display: block; font-size: 13px; color: #46566a; margin-bottom: 4px; }
+    .dash-tile b { font-size: 16px; }
+    .dash-tile b::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #7b8899; margin-right: 8px; }
+    .dash-tile b.ok::before  { background: #1a7f4b; }
+    .dash-tile b.err::before { background: #b3261e; }
+
+    /* A log takes one line until it is opened */
+    .log-card.closed .log-box, .log-card.closed .log-scroll-toggle, .log-card:not(.closed) .log-last { display: none; }
+    .log-card .log-header { gap: 12px; margin: 0; }
+    .log-card:not(.closed) .log-header { margin-bottom: 8px; }
+    .log-card .log-last { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+    .log-card .log-title { font-weight: 600; }
+    .log-card .log-toggle { background: none; border: none; font: inherit; font-size: 13px; color: #1f5fa8; text-decoration: underline; cursor: pointer; white-space: nowrap; }
+    .log-card:not(.closed) .log-scroll-toggle { margin-left: auto; }
 
     /* ── Tag modal: collapsible sequences ────────────────────────── */
     .seq-hdr td { background: #f0f4ff; cursor: pointer; user-select: none; }
@@ -568,63 +640,20 @@
     #about-update-card .auc-btn-secondary { background: #e5e7eb; color: #374151; }
 
     /* ── Mobile: responsive overrides ───────────────────────────── */
-    /* Mobile nav bar (hamburger + current-tab label) */
-    #mobile-nav-bar { display: none; }
-
     @media (max-width: 767px) {
-      /* Header: compact, subtitle hidden */
-      #header {
-        height: auto;
-        min-height: 40px;
-        padding: 6px 12px;
-        flex-wrap: wrap;
-        gap: 6px;
+      #header { padding: 8px 12px; gap: 8px 10px; }
+      #header h1 { font-size: 18px; flex: 1; }
+      #header #header-user { display: none !important; }
+      #nav-open, #nav-close {
+        display: block; background: none; border: none; font-size: 24px; line-height: 1;
+        cursor: pointer; color: inherit; padding: 8px;
       }
-      #header h1 { font-size: 14px; }
-      #header-subtitle { display: none; }
 
-      /* Tab bar: full-screen slide-down drawer (hidden by default) */
-      #tab-bar {
-        position: fixed;
-        inset: 0;
-        z-index: 300;
-        flex-direction: column;
-        overflow-y: auto;
-        -webkit-overflow-scrolling: touch;
-        background: #fff;
-        border: none;
-        display: none;
-      }
+      /* Menu: full-screen drawer, hidden by default */
+      #tab-bar { position: fixed; inset: 0; z-index: 300; width: auto; display: none; }
       #tab-bar.mobile-open { display: flex; }
-
-      /* Tab buttons in drawer: large tap targets, left-border for active */
-      .tab-btn {
-        padding: 14px 20px;
-        font-size: 15px;
-        border-bottom: 1px solid #f0f0f0;
-        border-right: none;
-        text-align: left;
-      }
-      .tab-btn.active {
-        border-bottom-color: #f0f0f0;
-        border-left: 3px solid #2b6cb0;
-        background: #eff6ff;
-      }
-
-      /* Mobile nav bar */
-      #mobile-nav-bar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        background: #fff;
-        border-bottom: 1px solid #e0e0e0;
-        padding: 0 12px;
-        height: 42px;
-        flex-shrink: 0;
-      }
-
-      /* Close row inside the drawer */
-      #mobile-nav-close-row { display: flex; }
+      .tab-btn { min-height: 44px; font-size: 15px; }
+      .ae-selector .ae-buttons { margin-left: 0; }
 
       /* Content: tighter padding on small screens */
       .tab-panel { padding: 10px 8px; }
@@ -790,12 +819,18 @@
     [data-theme="dark"] .diag-finding.warning .diag-sev { color: #fbbf24; }
     [data-theme="dark"] .diag-finding.info .diag-sev { color: #60a5fa; }
     [data-theme="dark"] body { background: #0f1117; color: #e2e8f0; }
-    [data-theme="dark"] #header,
-    [data-theme="dark"] #tab-bar { background: #1a1f2e; border-color: #2d3448; }
+    [data-theme="dark"] #tab-bar { background: #101a2b; }
+    [data-theme="dark"] .ae-line, [data-theme="dark"] .dash-tile span { color: #94a3b8; }
+    [data-theme="dark"] .more > summary, [data-theme="dark"] .log-card .log-toggle { color: #7db8f2; }
+    [data-theme="dark"] #cfind-actions { background: #1a3a5c; }
+    [data-theme="dark"] .dash-alert { background: #3b1a1a; }
+    [data-theme="dark"] .dash-alert b { color: #fca5a5; }
+    [data-theme="dark"] .dash-tile { background: #1a1f2e; border-color: #2d3448; color: #e2e8f0; }
+    [data-theme="dark"] .dash-tile:hover { background: #1f2437; }
     [data-theme="dark"] #header h1 { color: #e2e8f0; }
-    [data-theme="dark"] #header span { color: #64748b; }
+    [data-theme="dark"] #header span { color: #94a3b8; }
     [data-theme="dark"] .card { background: #1a1f2e; border-color: #2d3448; }
-    [data-theme="dark"] .card h3 { color: #64748b; }
+    [data-theme="dark"] .card h3 { color: #e2e8f0; }
     [data-theme="dark"] .readonly-notice { background: #2a1f00; border-color: #78350f; color: #fbbf24; }
     [data-theme="dark"] .field label { color: #94a3b8; }
     [data-theme="dark"] input:not([type=checkbox]):not([type=radio]):not([type=date]):not([type=time]),
@@ -812,9 +847,7 @@
     [data-theme="dark"] .btn.danger  { background: #dc2626; border-color: #dc2626; color: #fff; }
     [data-theme="dark"] .btn.success { background: #15803d; border-color: #15803d; color: #fff; }
     [data-theme="dark"] .btn:disabled { opacity: 0.4; }
-    [data-theme="dark"] .tab-btn { color: #94a3b8; }
-    [data-theme="dark"] .tab-btn:hover { color: #e2e8f0; background: #1f2437; }
-    [data-theme="dark"] .tab-btn.active { color: #4299e1; border-bottom-color: #4299e1; }
+    [data-theme="dark"] #nav-editor, [data-theme="dark"] #nav-editor li { border-color: #2d3448; }
     [data-theme="dark"] .log-box { background: #0d1117; border-color: #2d3448; }
     [data-theme="dark"] .log-dim { color: #94a3b8; }
     [data-theme="dark"] table th { background: #1f2437; color: #94a3b8; border-color: #2d3448; }
@@ -897,65 +930,57 @@
   <button class="upd-close" onclick="updDismiss()" data-i18n-aria-label="update.btn_dismiss" aria-label="Dismiss">×</button>
 </div>
 
-<!-- ══════════════════════════════════════════════════════════════════
-     TOP HEADER
-══════════════════════════════════════════════════════════════════ -->
-<div id="header">
-  <h1 data-i18n="app.title">PACS Admin Tool</h1>
-  <span id="header-subtitle" data-i18n="app.subtitle">DICOM &amp; HL7 Administration Utility</span>
-  <span id="ws-status" style="margin-left:auto; font-size:12px; color:#aaa">⬤ connecting…</span>
-  <button id="header-theme-btn" onclick="toggleDarkMode()" title="Toggle dark/light mode"
-          style="padding:2px 8px; font-size:16px; line-height:1; border:none; background:none; cursor:pointer; color:#888">☾</button>
-  <span id="header-user" style="font-size:12px; color:#555; display:none"></span>
-  <button id="btn-logout" onclick="doLogout()" style="display:none; padding:4px 10px; font-size:12px; border:1px solid #d0d0d0; border-radius:3px; background:#fff; cursor:pointer; color:#555" data-i18n="auth.logout">Sign out</button>
-</div>
+<div id="shell">
 
 <!-- ══════════════════════════════════════════════════════════════════
-     TAB BAR
+     MENU
 ══════════════════════════════════════════════════════════════════ -->
-<div id="tab-bar">
-  <!-- Close row — only visible in the mobile drawer -->
-  <div id="mobile-nav-close-row"
-       style="display:none; padding:10px 16px; border-bottom:1px solid #e5e7eb;
-              justify-content:space-between; align-items:center; background:#f8f8f8; flex-shrink:0">
-    <span style="font-size:11px; font-weight:700; color:#888; text-transform:uppercase; letter-spacing:.06em">Navigation</span>
-    <button onclick="toggleMobileNav()"
-            style="background:none; border:none; font-size:26px; line-height:1; cursor:pointer; color:#555; padding:0 4px"
-            aria-label="Close navigation">×</button>
+<nav id="tab-bar" data-i18n-aria-label="nav.title" aria-label="Menu">
+  <div id="nav-brand">
+    <span data-i18n="app.title">PACS Admin Tool</span>
+    <button id="nav-close" onclick="toggleMobileNav()" data-i18n-aria-label="nav.close" aria-label="Close menu">×</button>
   </div>
-  <button class="tab-btn active" onclick="showTab('dashboard')" data-i18n="tabs.dashboard">Dashboard</button>
-  <button class="tab-btn" onclick="showTab('cfind')" data-i18n="tabs.cfind">C-FIND / Q-R</button>
-  <button class="tab-btn" onclick="showTab('diagnose')" data-i18n="tabs.diagnose">Study Diagnosis</button>
-  <button class="tab-btn" onclick="showTab('cstore')" data-i18n="tabs.cstore">C-STORE</button>
-  <button class="tab-btn" onclick="showTab('order_import')" data-i18n="tabs.order_import">Import to Order</button>
-  <button class="tab-btn" onclick="showTab('scp')" data-i18n="tabs.scp">DICOM Receiver</button>
-  <button class="tab-btn" onclick="showTab('dmwl')" data-i18n="tabs.dmwl">Worklist (DMWL)</button>
-  <button class="tab-btn" onclick="showTab('commit')" data-i18n="tabs.commit" data-advanced="true">Storage Commit</button>
-  <button class="tab-btn" onclick="showTab('iocm')" data-i18n="tabs.iocm" data-advanced="true">IOCM</button>
-  <button class="tab-btn" onclick="showTab('inspector')" data-i18n="tabs.inspector">Inspector &amp; Editor</button>
-  <button class="tab-btn" onclick="showTab('validator')" data-i18n="tabs.validator">DICOM Validator</button>
-  <button class="tab-btn" onclick="showTab('sr_viewer')" data-i18n="tabs.sr_viewer">SR Viewer</button>
-  <button class="tab-btn" onclick="showTab('kos_creator')" data-i18n="tabs.kos_creator" data-advanced="true">KOS Creator</button>
-  <button class="tab-btn" onclick="showTab('dicomize')" data-i18n="tabs.dicomize">DICOMize</button>
-  <button class="tab-btn" onclick="showTab('anonymizer')" data-i18n="tabs.anonymizer">Anonymizer</button>
-  <button class="tab-btn" onclick="showTab('relay')" data-i18n="tabs.relay">Anonymisation Relay</button>
-  <button class="tab-btn" onclick="showTab('uid_remap')" data-i18n="tabs.uid_remap" data-advanced="true">UID Remapper</button>
-  <button class="tab-btn" onclick="showTab('dicomdir')" data-i18n="tabs.dicomdir">DICOMDIR</button>
-  <button class="tab-btn" onclick="showTab('dicomweb')" data-i18n="tabs.dicomweb" data-advanced="true">DICOMweb</button>
-  <button class="tab-btn" onclick="showTab('hl7')" data-i18n="tabs.hl7">HL7</button>
-  <button class="tab-btn" onclick="showTab('settings')" data-i18n="tabs.settings">Settings</button>
-  <button class="tab-btn" onclick="showTab('logs')" data-i18n="tabs.logs">Logs</button>
-  <button class="tab-btn" onclick="showTab('help')" data-i18n="tabs.help">Help</button>
-  <button class="tab-btn" onclick="showTab('about')" data-i18n="tabs.about">About</button>
-  <button id="advanced-tabs-toggle" class="tab-btn" style="margin-left:auto; color:#888; font-size:12px; white-space:nowrap" onclick="toggleAdvancedTabs()">&#9658; Advanced</button>
-</div>
+  <!-- Order, groups and visibility: see NAV_DEFAULT and applyNavLayout() in tabs.js -->
+  <div id="nav-main">
+    <button data-tab="dashboard" class="tab-btn active" onclick="showTab('dashboard')" data-i18n="tabs.dashboard">Dashboard</button>
+    <button data-tab="cfind" class="tab-btn" onclick="showTab('cfind')"><span data-i18n="nav.tab_cfind">Search &amp; retrieve</span><small>C-FIND</small></button>
+    <button data-tab="dmwl" class="tab-btn" onclick="showTab('dmwl')"><span data-i18n="nav.tab_dmwl">Worklist</span><small>DMWL</small></button>
+    <button data-tab="diagnose" class="tab-btn" onclick="showTab('diagnose')" data-i18n="tabs.diagnose">Study Diagnosis</button>
+    <button data-tab="cstore" class="tab-btn" onclick="showTab('cstore')"><span data-i18n="nav.tab_cstore">Send</span><small>C-STORE</small></button>
+    <button data-tab="order_import" class="tab-btn" onclick="showTab('order_import')" data-i18n="tabs.order_import">Import to Order</button>
+    <button data-tab="commit" class="tab-btn" onclick="showTab('commit')" data-i18n="tabs.commit">Storage Commit</button>
+    <button data-tab="iocm" class="tab-btn" onclick="showTab('iocm')" data-i18n="tabs.iocm">IOCM</button>
+    <button data-tab="scp" class="tab-btn" onclick="showTab('scp')" data-i18n="tabs.scp">DICOM Receiver</button>
+    <button data-tab="dicomweb" class="tab-btn" onclick="showTab('dicomweb')" data-i18n="tabs.dicomweb">DICOMweb</button>
+    <button data-tab="hl7" class="tab-btn" onclick="showTab('hl7')" data-i18n="tabs.hl7">HL7</button>
+    <button data-tab="inspector" class="tab-btn" onclick="showTab('inspector')" data-i18n="tabs.inspector">Inspector &amp; Editor</button>
+    <button data-tab="validator" class="tab-btn" onclick="showTab('validator')" data-i18n="tabs.validator">DICOM Validator</button>
+    <button data-tab="sr_viewer" class="tab-btn" onclick="showTab('sr_viewer')" data-i18n="tabs.sr_viewer">SR Viewer</button>
+    <button data-tab="dicomize" class="tab-btn" onclick="showTab('dicomize')" data-i18n="tabs.dicomize">DICOMize</button>
+    <button data-tab="kos_creator" class="tab-btn" onclick="showTab('kos_creator')" data-i18n="tabs.kos_creator">KOS Creator</button>
+    <button data-tab="dicomdir" class="tab-btn" onclick="showTab('dicomdir')" data-i18n="tabs.dicomdir">DICOMDIR</button>
+    <button data-tab="anonymizer" class="tab-btn" onclick="showTab('anonymizer')" data-i18n="tabs.anonymizer">Anonymizer</button>
+    <button data-tab="relay" class="tab-btn" onclick="showTab('relay')" data-i18n="tabs.relay">Anonymisation Relay</button>
+    <button data-tab="uid_remap" class="tab-btn" onclick="showTab('uid_remap')" data-i18n="tabs.uid_remap">UID Remapper</button>
+    <button data-tab="settings" class="tab-btn" onclick="showTab('settings')" data-i18n="tabs.settings">Settings</button>
+    <button data-tab="logs" class="tab-btn" onclick="showTab('logs')" data-i18n="tabs.logs">Logs</button>
+    <button data-tab="help" class="tab-btn" onclick="showTab('help')" data-i18n="tabs.help">Help</button>
+    <button data-tab="about" class="tab-btn" onclick="showTab('about')" data-i18n="tabs.about">About</button>
+  </div>
+  <button id="advanced-tabs-toggle" class="tab-btn" onclick="toggleAdvancedTabs()"><span data-i18n="nav.advanced">Advanced</span><span id="nav-sign" aria-hidden="true">+</span></button>
+  <div id="nav-advanced"></div>
+  <div id="nav-end"></div>
+</nav>
 
-<!-- Mobile navigation bar — sits in flow on small screens, hidden on desktop -->
-<div id="mobile-nav-bar" aria-label="Current section">
-  <span id="mobile-tab-label" style="font-size:14px; font-weight:600; color:#2b6cb0">Dashboard</span>
-  <button onclick="toggleMobileNav()"
-          style="background:none; border:none; font-size:24px; line-height:1; cursor:pointer; color:#555; padding:4px 6px"
-          aria-label="Open navigation">&#9776;</button>
+<div id="main">
+<div id="header">
+  <button id="nav-open" onclick="toggleMobileNav()" data-i18n-aria-label="nav.open" aria-label="Open menu">&#9776;</button>
+  <h1 id="page-title">Dashboard</h1>
+  <span id="ws-status" style="margin-left:auto; font-size:12px; color:#aaa">● connecting…</span>
+  <button id="header-theme-btn" onclick="toggleDarkMode()" title="Toggle dark/light mode"
+            style="padding:2px 8px; font-size:16px; line-height:1; border:none; background:none; cursor:pointer; color:#888">☾</button>
+  <span id="header-user" style="font-size:12px; color:#555; display:none"></span>
+  <button id="btn-logout" class="btn" onclick="doLogout()" style="display:none; padding:4px 10px; font-size:12px" data-i18n="auth.logout">Sign out</button>
 </div>
 
 <!-- ══════════════════════════════════════════════════════════════════
@@ -965,19 +990,13 @@
 
   <!-- ── Dashboard ────────────────────────────────────────────────── -->
   <div id="tab-dashboard" class="tab-panel active">
-    <!-- Services row -->
-    <div class="card">
-      <h3 data-i18n="dashboard.services">Services</h3>
-      <div style="display:flex; gap:24px; flex-wrap:wrap; font-size:13px">
-        <div>
-          <span style="color:#888">DICOM Receiver (SCP):</span>
-          <span id="dash-scp-status" class="badge-pending" style="margin-left:6px">–</span>
-        </div>
-        <div>
-          <span style="color:#888">HL7 Listener:</span>
-          <span id="dash-hl7-status" class="badge-pending" style="margin-left:6px">–</span>
-        </div>
-      </div>
+    <!-- What needs attention: filled by renderDashAlerts() -->
+    <div id="dash-alerts" role="status"></div>
+    <div id="dash-tiles">
+      <button class="dash-tile" onclick="showTab('scp')"><span data-i18n="tabs.scp">DICOM Receiver</span><b id="dash-scp-status">–</b></button>
+      <button class="dash-tile" onclick="showTab('hl7')"><span data-i18n="dashboard.hl7_listener">HL7 listener</span><b id="dash-hl7-status">–</b></button>
+      <button class="dash-tile" onclick="showTab('relay')"><span data-i18n="tabs.relay">Anonymisation Relay</span><b id="dash-relay-status">–</b></button>
+      <button class="dash-tile" onclick="showTab('relay')"><span data-i18n="relay.quarantine">Quarantine</span><b id="dash-quarantine">–</b></button>
     </div>
     <!-- AE Health -->
     <div class="card">
@@ -1048,119 +1067,98 @@
 
   <!-- ── C-FIND / Query-Retrieve ─────────────────────────────────── -->
   <div id="tab-cfind" class="tab-panel">
-    <div class="card">
-      <h3 data-i18n="common.remote_ae">Remote AE</h3>
-      <div id="ae-cfind"></div><!-- filled by buildAESelector() -->
+    <div class="card" style="display:flex; flex-wrap:wrap; gap:8px; align-items:center">
+      <div id="ae-cfind" style="flex:1 1 300px; min-width:0"></div><!-- filled by buildAESelector() -->
+      <button class="btn" onclick="doEcho('cfind')" data-i18n="cfind.cecho">C-ECHO (Ping)</button>
     </div>
-    <div class="card">
-      <h3 data-i18n="cfind.query_params">Query Parameters</h3>
-      <!-- C-FIND query presets (user-level) -->
-      <div style="margin-bottom:10px; display:flex; flex-wrap:wrap; gap:6px; align-items:center">
-        <select id="cfind-preset-select" onchange="cfindLoadPreset()"
-                style="font-size:13px; padding:5px 8px; border:1px solid #d0d0d0; border-radius:3px; background:#fff">
-          <option value="">— Load preset —</option>
-        </select>
-        <button class="btn" onclick="cfindSavePreset()">Save as…</button>
-        <button class="btn" onclick="cfindDeletePreset()">Delete</button>
+
+    <div style="margin-bottom:18px">
+      <div id="cfind-fields">
+        <div class="field"><label for="cfind-pid" data-i18n="cfind.patient_id">Patient ID</label><input id="cfind-pid"></div>
+        <div class="field"><label for="cfind-pname" data-i18n="cfind.patient_name">Patient Name</label><input id="cfind-pname"></div>
+        <div class="field"><label for="cfind-acc" data-i18n="cfind.accession">Accession #</label><input id="cfind-acc"></div>
+        <div class="field date"><label for="cfind-date-from" data-i18n="cfind.date_from">From</label><input type="date" id="cfind-date-from"></div>
+        <div class="field date"><label for="cfind-date-to" data-i18n="cfind.date_to">Up to and including</label><input type="date" id="cfind-date-to"></div>
+        <div class="field short"><label for="cfind-mod" data-i18n="cfind.modality">Modality</label><input id="cfind-mod" list="modality-list"></div>
+        <button class="btn primary" onclick="doCFind()" data-i18n="cfind.search">Search</button>
       </div>
-      <div class="field-grid">
-        <div class="field"><label data-i18n="cfind.patient_id">Patient ID</label><input id="cfind-pid"></div>
-        <div class="field"><label data-i18n="cfind.patient_name">Patient Name</label><input id="cfind-pname"></div>
-        <div class="field"><label data-i18n="cfind.accession">Accession #</label><input id="cfind-acc"></div>
-        <div class="field" style="grid-column:span 2">
-          <label data-i18n="cfind.study_date">Study Date</label>
-          <div style="display:flex; gap:6px; align-items:center">
-            <input type="date" id="cfind-date-from" style="flex:1" title="From date">
-            <span style="color:#888; font-size:12px; flex-shrink:0" data-i18n="common.to">to</span>
-            <input type="date" id="cfind-date-to" style="flex:1" title="To date">
-          </div>
-        </div>
-        <div class="field"><label data-i18n="cfind.modality">Modality</label><input id="cfind-mod" list="modality-list"></div>
+      <div class="more-row">
+        <details class="more" id="cfind-more">
+          <summary data-i18n="cfind.more_fields">More fields (Study UID, extra tags, level)</summary>
+          <div class="more-body field-grid">
         <div class="field"><label data-i18n="cfind.study_uid">Study UID</label>
           <div style="display:flex;gap:4px"><input id="cfind-suid" style="flex:1;font-family:Consolas;font-size:11px">
           <button class="uid-copy-btn" onclick="copyToClipboard(document.getElementById('cfind-suid').value)" title="Copy UID">⎘</button></div></div>
-        <div class="field" style="grid-column:span 3">
+        <div class="field" style="grid-column:1 / -1; order:1">
           <label data-i18n="cfind.extra_tags">Extra Return Tags</label>
           <input id="cfind-extra-tags" placeholder="InstitutionName, (0008,0080), ReferringPhysicianName"
                  title="Comma-separated DICOM keywords or (gggg,eeee) tags to request in addition to the standard set for this level">
         </div>
-      </div>
-      <div class="btn-row" style="margin-top:12px">
-        <div class="field" style="width:130px">
+        <div class="field">
           <label data-i18n="cfind.query_level">Query Level</label>
           <select id="cfind-level">
             <option>STUDY</option><option>PATIENT</option>
             <option>SERIES</option><option>IMAGE</option>
           </select>
         </div>
-        <div class="field" style="width:120px">
+        <div class="field">
           <label data-i18n="cfind.model">Model</label>
           <select id="cfind-model"><option>STUDY</option><option>PATIENT</option></select>
         </div>
-        <button class="btn" onclick="doEcho('cfind')" data-i18n="cfind.cecho">C-ECHO (Ping)</button>
-        <button class="btn primary" onclick="doCFind()" data-i18n="cfind.run">Run C-FIND</button>
+          </div>
+        </details>
+        <details class="more">
+          <summary data-i18n="cfind.saved_searches">Saved and recent searches</summary>
+          <div class="more-body">
+            <div class="btn-row">
+              <select id="cfind-preset-select" onchange="cfindLoadPreset()" style="width:auto"></select>
+              <button class="btn" onclick="cfindSavePreset()" data-i18n="cfind.save_search">Save this search…</button>
+              <button class="btn" onclick="cfindDeletePreset()" data-i18n="common.delete">Delete</button>
+            </div>
+            <div id="cfind-history-card" style="display:none; margin-top:14px">
+              <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:4px">
+                <b style="font-size:13px" data-i18n="cfind.query_history">Recent Queries</b>
+                <button class="btn" style="font-size:12px; padding:3px 10px" onclick="clearCFindHistory()" data-i18n="cfind.clear_history">Clear history</button>
+              </div>
+              <ul id="cfind-history-list" style="list-style:none; padding:0; margin:0; font-size:12px"></ul>
+            </div>
+          </div>
+        </details>
       </div>
     </div>
 
-    <div class="card" id="cfind-history-card" style="display:none">
-      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px">
-        <h3 data-i18n="cfind.query_history">Recent Queries</h3>
-        <button class="btn danger" style="font-size:12px; padding:3px 10px" onclick="clearCFindHistory()" data-i18n="cfind.clear_history">Clear history</button>
-      </div>
-      <ul id="cfind-history-list" style="list-style:none; padding:0; margin:0; font-size:12px"></ul>
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:8px">
+      <h3 id="cfind-count" style="font-size:16px" data-i18n="cfind.results_short">Results</h3>
+      <button class="btn" style="font-size:12px; padding:4px 10px" onclick="exportCFindCSV()" data-i18n="cfind.export_csv">Export CSV</button>
     </div>
-
-    <div class="card">
-      <h3 data-i18n="cfind.retrieve">Retrieve</h3>
-      <!-- Method toggle -->
-      <div class="btn-row" style="margin-bottom:10px; gap:16px">
-        <label style="font-size:13px; cursor:pointer">
-          <input type="radio" name="cfind-method" id="cfind-method-move" value="move" checked onchange="cfindMethodChanged()">
-          C-MOVE
-        </label>
-        <label style="font-size:13px; cursor:pointer">
-          <input type="radio" name="cfind-method" id="cfind-method-get" value="get" onchange="cfindMethodChanged()">
-          C-GET
-        </label>
-      </div>
-      <!-- C-MOVE destination -->
+    <!-- Shown as soon as a row is selected -->
+    <div id="cfind-actions" hidden>
+      <span id="cfind-sel-count" style="flex:1"></span>
+      <label style="cursor:pointer"><input type="radio" name="cfind-method" id="cfind-method-move" value="move" checked onchange="cfindMethodChanged()"> C-MOVE</label>
+      <label style="cursor:pointer"><input type="radio" name="cfind-method" id="cfind-method-get" value="get" onchange="cfindMethodChanged()"> C-GET</label>
       <div id="cfind-move-row" class="btn-row">
-        <div class="field" style="width:220px">
-          <label data-i18n="cfind.cmove_dest_short">Move Destination AE</label>
-          <input id="cfind-movedest" value="PACSADMIN">
-        </div>
-        <button class="btn success" onclick="doRetrieve()" style="margin-top:20px" id="cfind-retrieve-btn" data-i18n="cfind.cmove_selected">C-MOVE Selected</button>
+        <label for="cfind-movedest" data-i18n="cfind.to_ae">to AE</label>
+        <input id="cfind-movedest" value="PACSADMIN" maxlength="16" style="width:150px">
       </div>
-      <!-- C-GET save directory (hidden until C-GET selected) -->
       <div id="cfind-get-row" class="btn-row" style="display:none">
-        <div class="field" style="min-width:280px; flex:1">
-          <label data-i18n="cfind.cget_dest">Save to Directory</label>
-          <input id="cfind-getdir" value="~/DICOM_Received">
-        </div>
-        <button class="btn success" onclick="doRetrieve()" style="margin-top:20px" data-i18n="cfind.cget_btn">C-GET Selected</button>
+        <label for="cfind-getdir" data-i18n="cfind.to_folder">to folder</label>
+        <input id="cfind-getdir" value="~/DICOM_Received" style="width:230px">
       </div>
+      <button class="btn primary" onclick="doRetrieve()" id="cfind-retrieve-btn" data-i18n="cfind.retrieve">Retrieve</button>
+      <button class="btn" onclick="diagFromCFind()" data-i18n="cfind.diagnose">Diagnose</button>
+      <button class="btn" onclick="cfindShowTags()" data-i18n="cfind.tags">DICOM tags</button>
     </div>
-
-    <div class="card">
-      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px">
-        <h3 data-i18n="cfind.results_web">Results &mdash; click a row to see all DICOM tags</h3>
-        <div style="display:flex; gap:6px; align-items:center">
-          <span id="cfind-sel-count" style="font-size:12px; color:#888"></span>
-          <button class="btn" style="font-size:12px; padding:3px 10px" onclick="diagFromCFind()" data-i18n="diagnose.from_cfind">Diagnose selected</button>
-          <button class="btn" style="font-size:12px; padding:3px 10px" onclick="exportCFindCSV()" data-i18n="cfind.export_csv">Export CSV</button>
-        </div>
-      </div>
-      <div class="result-table-wrap">
-        <table id="cfind-table">
-          <thead><tr>
-            <th style="width:32px; text-align:center"><input type="checkbox" id="cfind-chk-all" title="Select all" onchange="cfindSelectAll(this.checked)"></th>
-            <th data-i18n="cfind.col_patient_id">Patient ID</th><th data-i18n="cfind.col_patient_name">Patient Name</th><th data-i18n="cfind.col_study_date">Study Date</th>
-            <th data-i18n="cfind.col_modality">Modality</th><th data-i18n="cfind.col_accession">Accession</th><th data-i18n="cfind.col_description">Description</th><th data-i18n="cfind.col_study_uid">Study UID</th>
-          </tr></thead>
-          <tbody id="cfind-tbody"></tbody>
-        </table>
-      </div>
+    <div class="result-table-wrap">
+      <table id="cfind-table">
+        <thead><tr>
+          <th style="width:32px; text-align:center"><input type="checkbox" id="cfind-chk-all" title="Select all" onchange="cfindSelectAll(this.checked)"></th>
+          <th data-i18n="cfind.col_patient_id">Patient ID</th><th data-i18n="cfind.col_patient_name">Patient Name</th><th data-i18n="cfind.col_study_date">Study Date</th>
+          <th data-i18n="cfind.col_modality">Modality</th><th data-i18n="cfind.col_accession">Accession</th><th data-i18n="cfind.col_description">Description</th><th data-i18n="cfind.col_study_uid">Study UID</th>
+        </tr></thead>
+        <tbody id="cfind-tbody"></tbody>
+      </table>
     </div>
+    <p style="font-size:12px; color:#5b6b7e; margin:6px 0 16px" data-i18n="cfind.row_hint">Click a row to see all DICOM tags; tick it to retrieve or diagnose the study.</p>
     <div class="card"><h3 data-i18n="common.log">Log</h3><div class="log-box" id="log-cfind"></div></div>
   </div>
 
@@ -1401,9 +1399,9 @@
   <!-- ── HL7 ─────────────────────────────────────────────────────── -->
   <div id="tab-hl7" class="tab-panel">
     <div style="border-bottom:1px solid #e0e0e0; margin-bottom:16px; display:flex; gap:0">
-      <button class="tab-btn active" id="hl7-send-btn" onclick="showHL7Tab('send')" data-i18n="hl7.send_tab">Send HL7</button>
-      <button class="tab-btn"        id="hl7-recv-btn" onclick="showHL7Tab('recv')" data-i18n="hl7.recv_tab">Receive HL7</button>
-      <button class="tab-btn"        id="hl7-inspect-btn" onclick="showHL7Tab('inspect')" data-i18n="hl7.inspect_tab">Inspect Message</button>
+      <button class="subtab-btn active" id="hl7-send-btn" onclick="showHL7Tab('send')" data-i18n="hl7.send_tab">Send HL7</button>
+      <button class="subtab-btn"        id="hl7-recv-btn" onclick="showHL7Tab('recv')" data-i18n="hl7.recv_tab">Receive HL7</button>
+      <button class="subtab-btn"        id="hl7-inspect-btn" onclick="showHL7Tab('inspect')" data-i18n="hl7.inspect_tab">Inspect Message</button>
     </div>
 
     <div id="hl7-send-panel">
@@ -3092,9 +3090,15 @@
           <label for="pref-show-advanced-tabs" style="margin:0; cursor:pointer" data-i18n="settings.show_advanced_tabs">Show advanced tabs</label>
         </div>
       </div>
-      <p style="font-size:12px; color:#888; margin:-4px 0 16px 0" data-i18n="settings.advanced_tabs_hint">
-        Enables Storage Commit, IOCM, KOS Creator, UID Remapper and DICOMweb tabs.
-      </p>
+
+      <!-- Menu bar: order and what is hidden under Advanced -->
+      <h4 style="margin:0 0 8px 0; font-size:14px" data-i18n="nav.title">Menu bar</h4>
+      <p style="font-size:12px; color:#888; margin:0 0 8px 0" data-i18n="nav.hint">Drag the tabs into the order you want, or use the arrows. Tabs set to "Under Advanced" only appear after clicking Advanced in the menu bar. Changes are saved right away, for your account only.</p>
+      <ul id="nav-editor"></ul>
+      <div class="btn-row" style="margin:8px 0 20px 0">
+        <button class="btn" onclick="navReset()" data-i18n="nav.reset">Restore default</button>
+        <span id="nav-status" role="status" style="font-size:12px; color:#888"></span>
+      </div>
 
       <!-- Change my password -->
       <h4 style="margin:0 0 8px 0; font-size:14px" data-i18n="settings.change_password">Change Password</h4>
@@ -4316,6 +4320,8 @@
   </div>
 
 </div><!-- end #tab-content -->
+</div><!-- end #main -->
+</div><!-- end #shell -->
 
 
 <!-- ══════════════════════════════════════════════════════════════════

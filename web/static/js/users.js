@@ -219,8 +219,8 @@ async function initAuthUI() {
     }
   } catch { /* auth not active or request failed – ignore */ }
 
-  // Apply advanced tab visibility (runs regardless of auth state)
-  applyAdvancedTabVisibility();
+  // Apply the user's menu bar (runs regardless of auth state)
+  applyNavLayout();
   renderMyPreferences();
   _applyAdminSettingsUI();
 }
