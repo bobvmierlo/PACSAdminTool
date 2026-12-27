@@ -595,6 +595,40 @@ class TestUserSettings:
         assert resp.status_code == 400
         assert not json.loads(resp.data)["ok"]
 
+    def test_menu_bar_layout_is_saved(self, authed_client):
+        layout = {"order": ["hl7", "dashboard"], "advanced": ["cstore"]}
+        resp = authed_client.post("/api/user/settings", json={"nav_layout": layout})
+        assert resp.status_code == 200
+        data = authed_client.get("/api/user/settings").get_json()
+        assert data["settings"]["nav_layout"] == layout
+        # {} goes back to the default
+        assert authed_client.post("/api/user/settings", json={"nav_layout": {}}).status_code == 200
+
+    @pytest.mark.parametrize("layout", [
+        [], "hl7", {"order": "hl7"}, {"order": [1]}, {"order": ["<img>"]},
+        {"other": []}, {"order": ["hl7"] * 101},
+    ])
+    def test_invalid_menu_bar_layout_rejected(self, authed_client, layout):
+        resp = authed_client.post("/api/user/settings", json={"nav_layout": layout})
+        assert resp.status_code == 400
+
+    def test_menu_bar_default_matches_the_page(self):
+        """NAV_DEFAULT, the buttons, the panels and the translations agree."""
+        import re
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+        def read(*parts):
+            with open(os.path.join(root, *parts), encoding="utf-8") as fh:
+                return fh.read()
+
+        html, js = read("web", "static", "index.html"), read("web", "static", "js", "tabs.js")
+        block = js[js.index("const NAV_DEFAULT"):js.index("const NAV_FIXED")]
+        tabs = re.findall(r'\["(\w+)", (?:true|false)\]', block)
+        assert tabs == re.findall(r'<button data-tab="(\w+)"', html)
+        assert set(tabs) == set(re.findall(r'id="tab-(\w+)" class="tab-panel', html))
+        for lang in ("en", "nl"):
+            assert set(tabs) == set(json.loads(read("locales", f"{lang}.json"))["tabs"])
+
     def test_wrong_type_for_show_advanced_tabs_rejected(self, authed_client):
         resp = authed_client.post(
             "/api/user/settings",

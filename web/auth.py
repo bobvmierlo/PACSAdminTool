@@ -336,6 +336,8 @@ def is_admin() -> bool:
 
 DEFAULT_USER_SETTINGS: dict = {
     "show_advanced_tabs": False,
+    # Menu bar: {"order": [tab ids], "advanced": [tab ids]}; empty = default.
+    "nav_layout":         {},
     "remote_aes":         [],
     "dicomweb_presets":   [],
     "cfind_presets":      [],

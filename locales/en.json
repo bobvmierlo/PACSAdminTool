@@ -10,6 +10,21 @@
     "version": "Version {version}",
     "ready": "Ready"
   },
+  "nav": {
+    "title": "Menu bar",
+    "hint": "Drag the tabs into the order you want, or use the arrows. Tabs set to \"Under Advanced\" only appear after clicking Advanced in the menu bar. Changes are saved right away, for your account only.",
+    "advanced": "Advanced",
+    "advanced_tip": "Shows or hides: {tabs}",
+    "always": "Always visible",
+    "under_advanced": "Under Advanced",
+    "move_up": "Move {tab} up",
+    "move_down": "Move {tab} down",
+    "visibility": "When to show {tab}",
+    "fixed": "Always visible (fixed)",
+    "reset": "Restore default",
+    "saved": "Saved.",
+    "save_failed": "Could not save the menu bar."
+  },
   "tabs": {
     "dashboard": "Dashboard",
     "cfind": "C-FIND / Q-R",
@@ -363,7 +378,6 @@
     "reset_password_prompt": "New password for '{username}':",
     "pw_reset_ok": "Password for '{username}' changed.",
     "show_advanced_tabs": "Show advanced tabs",
-    "advanced_tabs_hint": "Enables: Storage Commit · IOCM · KOS Creator · UID Remapper · DICOMweb",
     "dicomweb_presets": "Saved DICOMweb Presets (System)",
     "my_dicom_presets": "My DICOM Presets",
     "my_dicomweb_presets": "My DICOMweb Presets",

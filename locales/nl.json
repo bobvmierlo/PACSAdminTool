@@ -10,6 +10,21 @@
     "version": "Versie {version}",
     "ready": "Gereed"
   },
+  "nav": {
+    "title": "Menubalk",
+    "hint": "Sleep de tabbladen in de gewenste volgorde of gebruik de pijltjes. Tabbladen onder \"Geavanceerd\" verschijnen pas als u in de menubalk op Geavanceerd klikt. Wijzigingen worden direct opgeslagen, alleen voor uw account.",
+    "advanced": "Geavanceerd",
+    "advanced_tip": "Toont of verbergt: {tabs}",
+    "always": "Altijd zichtbaar",
+    "under_advanced": "Onder Geavanceerd",
+    "move_up": "{tab} omhoog",
+    "move_down": "{tab} omlaag",
+    "visibility": "Wanneer {tab} tonen",
+    "fixed": "Altijd zichtbaar (vast)",
+    "reset": "Standaard herstellen",
+    "saved": "Opgeslagen.",
+    "save_failed": "De menubalk kon niet worden opgeslagen."
+  },
   "tabs": {
     "dashboard": "Dashboard",
     "cfind": "C-FIND / Q-R",
@@ -363,7 +378,6 @@
     "reset_password_prompt": "Nieuw wachtwoord voor '{username}':",
     "pw_reset_ok": "Wachtwoord voor '{username}' gewijzigd.",
     "show_advanced_tabs": "Geavanceerde tabbladen tonen",
-    "advanced_tabs_hint": "Schakelt in: Opslagbevestiging · IOCM · KOS Creator · UID Remapper · DICOMweb",
     "dicomweb_presets": "Opgeslagen DICOMweb-presets (Systeem)",
     "my_dicom_presets": "Mijn DICOM-presets",
     "my_dicomweb_presets": "Mijn DICOMweb-presets",

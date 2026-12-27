@@ -75,6 +75,24 @@
     .tab-btn:hover  { color: #1a1a1a; background: #f8f8f8; }
     .tab-btn.active { color: #2b6cb0; border-bottom-color: #2b6cb0; font-weight: 600; }
 
+    /* Stays in view when the bar is wider than the window */
+    #advanced-tabs-toggle {
+      margin-left: auto; position: sticky; right: 0;
+      background: #fff; color: #666; font-size: 12px;
+    }
+    /* Menu bar editor (Settings → My Preferences) */
+    #nav-editor { list-style: none; border: 1px solid #e0e0e0; border-radius: 3px; max-width: 560px; }
+    #nav-editor li {
+      display: flex; align-items: center; gap: 8px; padding: 4px 10px;
+      border-bottom: 1px solid #f0f0f0; font-size: 13px;
+    }
+    #nav-editor li:last-child { border-bottom: none; }
+    #nav-editor li.dragging { opacity: 0.4; }
+    #nav-editor .nav-grip { cursor: grab; color: #aaa; }
+    #nav-editor .nav-name { flex: 1; min-width: 0; }
+    #nav-editor .btn { padding: 2px 8px; font-size: 12px; }
+    #nav-editor select { width: auto; }
+
     /* ── Tab content panels ───────────────────────────────────────── */
     #tab-content { flex: 1; overflow-y: auto; }
     .tab-panel { display: none; padding: 20px; width: 100%; box-sizing: border-box; }
@@ -624,7 +642,8 @@
       }
 
       /* Close row inside the drawer */
-      #mobile-nav-close-row { display: flex; }
+      #mobile-nav-close-row { display: flex !important; }   /* over its inline display:none */
+      #advanced-tabs-toggle { margin-left: 0; position: static; }
 
       /* Content: tighter padding on small screens */
       .tab-panel { padding: 10px 8px; }
@@ -814,6 +833,8 @@
     [data-theme="dark"] .btn:disabled { opacity: 0.4; }
     [data-theme="dark"] .tab-btn { color: #94a3b8; }
     [data-theme="dark"] .tab-btn:hover { color: #e2e8f0; background: #1f2437; }
+    [data-theme="dark"] #advanced-tabs-toggle { background: #1a1f2e; }
+    [data-theme="dark"] #nav-editor, [data-theme="dark"] #nav-editor li { border-color: #2d3448; }
     [data-theme="dark"] .tab-btn.active { color: #4299e1; border-bottom-color: #4299e1; }
     [data-theme="dark"] .log-box { background: #0d1117; border-color: #2d3448; }
     [data-theme="dark"] .log-dim { color: #94a3b8; }
@@ -923,31 +944,32 @@
             style="background:none; border:none; font-size:26px; line-height:1; cursor:pointer; color:#555; padding:0 4px"
             aria-label="Close navigation">×</button>
   </div>
-  <button class="tab-btn active" onclick="showTab('dashboard')" data-i18n="tabs.dashboard">Dashboard</button>
-  <button class="tab-btn" onclick="showTab('cfind')" data-i18n="tabs.cfind">C-FIND / Q-R</button>
-  <button class="tab-btn" onclick="showTab('diagnose')" data-i18n="tabs.diagnose">Study Diagnosis</button>
-  <button class="tab-btn" onclick="showTab('cstore')" data-i18n="tabs.cstore">C-STORE</button>
-  <button class="tab-btn" onclick="showTab('order_import')" data-i18n="tabs.order_import">Import to Order</button>
-  <button class="tab-btn" onclick="showTab('scp')" data-i18n="tabs.scp">DICOM Receiver</button>
-  <button class="tab-btn" onclick="showTab('dmwl')" data-i18n="tabs.dmwl">Worklist (DMWL)</button>
-  <button class="tab-btn" onclick="showTab('commit')" data-i18n="tabs.commit" data-advanced="true">Storage Commit</button>
-  <button class="tab-btn" onclick="showTab('iocm')" data-i18n="tabs.iocm" data-advanced="true">IOCM</button>
-  <button class="tab-btn" onclick="showTab('inspector')" data-i18n="tabs.inspector">Inspector &amp; Editor</button>
-  <button class="tab-btn" onclick="showTab('validator')" data-i18n="tabs.validator">DICOM Validator</button>
-  <button class="tab-btn" onclick="showTab('sr_viewer')" data-i18n="tabs.sr_viewer">SR Viewer</button>
-  <button class="tab-btn" onclick="showTab('kos_creator')" data-i18n="tabs.kos_creator" data-advanced="true">KOS Creator</button>
-  <button class="tab-btn" onclick="showTab('dicomize')" data-i18n="tabs.dicomize">DICOMize</button>
-  <button class="tab-btn" onclick="showTab('anonymizer')" data-i18n="tabs.anonymizer">Anonymizer</button>
-  <button class="tab-btn" onclick="showTab('relay')" data-i18n="tabs.relay">Anonymisation Relay</button>
-  <button class="tab-btn" onclick="showTab('uid_remap')" data-i18n="tabs.uid_remap" data-advanced="true">UID Remapper</button>
-  <button class="tab-btn" onclick="showTab('dicomdir')" data-i18n="tabs.dicomdir">DICOMDIR</button>
-  <button class="tab-btn" onclick="showTab('dicomweb')" data-i18n="tabs.dicomweb" data-advanced="true">DICOMweb</button>
-  <button class="tab-btn" onclick="showTab('hl7')" data-i18n="tabs.hl7">HL7</button>
-  <button class="tab-btn" onclick="showTab('settings')" data-i18n="tabs.settings">Settings</button>
-  <button class="tab-btn" onclick="showTab('logs')" data-i18n="tabs.logs">Logs</button>
-  <button class="tab-btn" onclick="showTab('help')" data-i18n="tabs.help">Help</button>
-  <button class="tab-btn" onclick="showTab('about')" data-i18n="tabs.about">About</button>
-  <button id="advanced-tabs-toggle" class="tab-btn" style="margin-left:auto; color:#888; font-size:12px; white-space:nowrap" onclick="toggleAdvancedTabs()">&#9658; Advanced</button>
+  <!-- Order and visibility are set per user: see NAV_DEFAULT in tabs.js -->
+  <button data-tab="dashboard" class="tab-btn active" onclick="showTab('dashboard')" data-i18n="tabs.dashboard">Dashboard</button>
+  <button data-tab="cfind" class="tab-btn" onclick="showTab('cfind')" data-i18n="tabs.cfind">C-FIND / Q-R</button>
+  <button data-tab="dmwl" class="tab-btn" onclick="showTab('dmwl')" data-i18n="tabs.dmwl">Worklist (DMWL)</button>
+  <button data-tab="diagnose" class="tab-btn" onclick="showTab('diagnose')" data-i18n="tabs.diagnose">Study Diagnosis</button>
+  <button data-tab="cstore" class="tab-btn" onclick="showTab('cstore')" data-i18n="tabs.cstore">C-STORE</button>
+  <button data-tab="order_import" class="tab-btn" onclick="showTab('order_import')" data-i18n="tabs.order_import">Import to Order</button>
+  <button data-tab="commit" class="tab-btn" onclick="showTab('commit')" data-i18n="tabs.commit">Storage Commit</button>
+  <button data-tab="iocm" class="tab-btn" onclick="showTab('iocm')" data-i18n="tabs.iocm">IOCM</button>
+  <button data-tab="scp" class="tab-btn" onclick="showTab('scp')" data-i18n="tabs.scp">DICOM Receiver</button>
+  <button data-tab="dicomweb" class="tab-btn" onclick="showTab('dicomweb')" data-i18n="tabs.dicomweb">DICOMweb</button>
+  <button data-tab="hl7" class="tab-btn" onclick="showTab('hl7')" data-i18n="tabs.hl7">HL7</button>
+  <button data-tab="inspector" class="tab-btn" onclick="showTab('inspector')" data-i18n="tabs.inspector">Inspector &amp; Editor</button>
+  <button data-tab="validator" class="tab-btn" onclick="showTab('validator')" data-i18n="tabs.validator">DICOM Validator</button>
+  <button data-tab="sr_viewer" class="tab-btn" onclick="showTab('sr_viewer')" data-i18n="tabs.sr_viewer">SR Viewer</button>
+  <button data-tab="dicomize" class="tab-btn" onclick="showTab('dicomize')" data-i18n="tabs.dicomize">DICOMize</button>
+  <button data-tab="kos_creator" class="tab-btn" onclick="showTab('kos_creator')" data-i18n="tabs.kos_creator">KOS Creator</button>
+  <button data-tab="dicomdir" class="tab-btn" onclick="showTab('dicomdir')" data-i18n="tabs.dicomdir">DICOMDIR</button>
+  <button data-tab="anonymizer" class="tab-btn" onclick="showTab('anonymizer')" data-i18n="tabs.anonymizer">Anonymizer</button>
+  <button data-tab="relay" class="tab-btn" onclick="showTab('relay')" data-i18n="tabs.relay">Anonymisation Relay</button>
+  <button data-tab="uid_remap" class="tab-btn" onclick="showTab('uid_remap')" data-i18n="tabs.uid_remap">UID Remapper</button>
+  <button data-tab="settings" class="tab-btn" onclick="showTab('settings')" data-i18n="tabs.settings">Settings</button>
+  <button data-tab="logs" class="tab-btn" onclick="showTab('logs')" data-i18n="tabs.logs">Logs</button>
+  <button data-tab="help" class="tab-btn" onclick="showTab('help')" data-i18n="tabs.help">Help</button>
+  <button data-tab="about" class="tab-btn" onclick="showTab('about')" data-i18n="tabs.about">About</button>
+  <button id="advanced-tabs-toggle" class="tab-btn" onclick="toggleAdvancedTabs()">&#9656; Advanced</button>
 </div>
 
 <!-- Mobile navigation bar — sits in flow on small screens, hidden on desktop -->
@@ -3092,9 +3114,15 @@
           <label for="pref-show-advanced-tabs" style="margin:0; cursor:pointer" data-i18n="settings.show_advanced_tabs">Show advanced tabs</label>
         </div>
       </div>
-      <p style="font-size:12px; color:#888; margin:-4px 0 16px 0" data-i18n="settings.advanced_tabs_hint">
-        Enables Storage Commit, IOCM, KOS Creator, UID Remapper and DICOMweb tabs.
-      </p>
+
+      <!-- Menu bar: order and what is hidden under Advanced -->
+      <h4 style="margin:0 0 8px 0; font-size:14px" data-i18n="nav.title">Menu bar</h4>
+      <p style="font-size:12px; color:#888; margin:0 0 8px 0" data-i18n="nav.hint">Drag the tabs into the order you want, or use the arrows. Tabs set to "Under Advanced" only appear after clicking Advanced in the menu bar. Changes are saved right away, for your account only.</p>
+      <ul id="nav-editor"></ul>
+      <div class="btn-row" style="margin:8px 0 20px 0">
+        <button class="btn" onclick="navReset()" data-i18n="nav.reset">Restore default</button>
+        <span id="nav-status" role="status" style="font-size:12px; color:#888"></span>
+      </div>
 
       <!-- Change my password -->
       <h4 style="margin:0 0 8px 0; font-size:14px" data-i18n="settings.change_password">Change Password</h4>
