@@ -1,5 +1,31 @@
 # Changelog
 
+## v5.1.0 — 2026-12-27
+
+### Fixed — [#192](https://github.com/bobvmierlo/PACSAdminTool/pull/192)
+
+- The DICOM receiver now tells the sender when an image could not be saved, and never overwrites an existing image.
+- Logging out now also ends the session on the server, and login attempts made at the same moment are all counted.
+- The users file can no longer be damaged by changes made at the same time or by a crash while saving.
+- The anonymizer and UID remapper now give files in the ZIP neutral names.
+- CSV exports are now safe to open in Excel.
+
+### Improved — [#192](https://github.com/bobvmierlo/PACSAdminTool/pull/192)
+
+- **Safety limits** — limits on uploads, image sizes, HL7 messages, search patterns and connections.
+- **Security warnings** — the dashboard warns administrators when a receiver accepts every sender or the connection is not encrypted.
+- **Hidden secrets** — DICOMweb passwords and tokens are no longer shown in the browser.
+- **Personal language** — language is now a setting for each user.
+- **Offline API documentation** — the API documentation works without internet access.
+
+### Breaking — [#192](https://github.com/bobvmierlo/PACSAdminTool/pull/192)
+
+- Everyone has to log in again once after updating, and a session now lasts at most 12 hours.
+- Only administrators can start or stop the receivers, read logs and change shared settings.
+- Regular users can only use DICOMweb servers from the system presets; ask an administrator to add any server you need.
+- New installations only accept connections from the same computer until Settings → Web Server → Host is changed. Existing installations keep their setting, and the Docker image still listens on the network.
+- The Docker Compose setup no longer grants extra system rights; if you relied on them, add them back yourself.
+
 ## v5.0.0 — 2026-12-27
 
 ### Fixed — [#191](https://github.com/bobvmierlo/PACSAdminTool/pull/191)
