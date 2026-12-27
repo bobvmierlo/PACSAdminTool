@@ -5,19 +5,19 @@
 // ─────────────────────────────────────────────────────────────────
 
 // What needs attention, by source; every source replaces only its own part.
-const _dashAlerts = { nodes: [], relay: [], echo: {} };
+const _dashAlerts = { security: [], nodes: [], relay: [], echo: {} };
 
 function renderDashAlerts() {
   const box = document.getElementById("dash-alerts");
   // A node that both the monitoring and a manual test report is shown once.
   const known  = new Set(_dashAlerts.nodes.map(a => a.key));
   const manual = Object.values(_dashAlerts.echo).filter(a => !known.has(a.key));
-  box.replaceChildren(...[..._dashAlerts.nodes, ...manual, ..._dashAlerts.relay].map(a => {
+  box.replaceChildren(...[..._dashAlerts.nodes, ...manual, ..._dashAlerts.relay, ..._dashAlerts.security].map(a => {
     const row = document.createElement("div");
     row.className = "dash-alert";
     row.innerHTML = `<div><b>${escapeHtml(a.title)}</b>${escapeHtml(a.text)}</div>
       <button class="btn">${escapeHtml(i18n(a.ae ? "conntest.button" : "dashboard.open"))}</button>`;
-    row.querySelector("button").onclick = () => (a.ae ? openConnTest(a.ae) : showTab("relay"));
+    row.querySelector("button").onclick = () => (a.ae ? openConnTest(a.ae) : showTab(a.tab || "relay"));
     return row;
   }));
 }
@@ -73,11 +73,22 @@ async function refreshDashRelay() {
   renderDashAlerts();
 }
 
+/** Settings that leave the program open, for those who can change them. */
+function dashSecurityAlerts(names) {
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+  const all = [...names];
+  if (isAdminUser() && location.protocol === "http:" && !local) all.push("no_https");
+  _dashAlerts.security = all.map(name => ({
+    tab: "settings", title: i18n(`dashboard.alert_${name}`), text: i18n(`dashboard.alert_${name}_text`) }));
+  renderDashAlerts();
+}
+
 async function loadDashboard() {
   try {
     const res  = await fetch("/api/dashboard");
     const data = await res.json();
     if (!data.ok) return;
+    dashSecurityAlerts(data.security || []);
 
     // Services
     const scpEl  = document.getElementById("dash-scp-status");

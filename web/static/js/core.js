@@ -99,6 +99,18 @@ async function loadLanguageOptions() {
   }
 }
 
+/** A value as a quoted CSV cell. A leading = + - @ (or a tab) would make a
+ *  spreadsheet run the value as a formula, so it gets an apostrophe. */
+function csvCell(value) {
+  const text = String(value ?? "").replace(/^([=+\-@\t\r])/, "'$1");
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+/** Whether the signed-in user may change settings that apply to everyone. */
+function isAdminUser() {
+  return _currentUser === null || _currentUser.role === "admin";
+}
+
 // ─────────────────────────────────────────────────────────────────
 // 0b. Date / Time helpers
 // ─────────────────────────────────────────────────────────────────

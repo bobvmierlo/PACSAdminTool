@@ -13,11 +13,11 @@ from web.auth import (
     get_user_settings,
     has_users,
     list_users,
-    login_lockout_remaining,
-    record_login_failure,
+    begin_login,
+    end_session,
+    login_succeeded,
     require_admin,
     require_login,
-    reset_login_failures,
     save_user_settings,
     start_session,
     clear_setup_code,
@@ -25,7 +25,7 @@ from web.auth import (
     verify_password,
 )
 from web.audit import changes as _changes, log as _audit
-from web.helpers import _req_ip, _req_user
+from web.helpers import _req_ip, _req_user, disconnect_browsers
 
 bp = Blueprint("auth", __name__)
 
@@ -55,7 +55,7 @@ def login_post():
     password = d.get("password") or ""
     if not username or not password:
         return jsonify({"ok": False, "error": "Username and password are required."}), 400
-    wait = login_lockout_remaining(username, _req_ip())
+    wait = begin_login(username, _req_ip())
     if wait:
         _audit("auth.login", ip=_req_ip(), user=username, result="error",
                error=f"Rate limited ({wait}s remaining)")
@@ -65,11 +65,10 @@ def login_post():
         resp.headers["Retry-After"] = str(wait)
         return resp, 429
     if verify_password(username, password):
-        reset_login_failures(username, _req_ip())
+        login_succeeded(username, _req_ip())
         start_session(username)
         _audit("auth.login", ip=_req_ip(), user=username)
         return jsonify({"ok": True})
-    record_login_failure(username, _req_ip())
     _audit("auth.login", ip=_req_ip(), user=username, result="error",
            error="Invalid credentials")
     return jsonify({"ok": False, "error": "Invalid username or password."}), 401
@@ -79,7 +78,10 @@ def login_post():
 def logout():
     username = session.get("username", "-")
     _audit("auth.logout", ip=_req_ip(), user=username)
-    session.clear()
+    room = session.get("_sio_room")
+    end_session()
+    if room:
+        disconnect_browsers(room)      # an open page must not keep receiving messages
     return jsonify({"ok": True})
 
 
@@ -90,15 +92,15 @@ def setup_post():
     d        = request.get_json(silent=True) or {}
     username = (d.get("username") or "").strip()
     password = d.get("password") or ""
-    wait = login_lockout_remaining("#setup", _req_ip())
+    wait = begin_login("#setup", _req_ip())
     if wait:
         return jsonify({"ok": False, "error": f"Too many attempts. Try again in {wait} second(s)."}), 429
     if not verify_setup_code(d.get("setup_code") or ""):
-        record_login_failure("#setup", _req_ip())
         _audit("auth.setup", ip=_req_ip(), user=username or "-", result="error",
                error="Invalid setup code")
         return jsonify({"ok": False, "error": "Invalid setup code. It is shown in the "
                         "server console/log and stored in setup_code.txt in the data folder."}), 403
+    login_succeeded("#setup", _req_ip())
     if not username or not password:
         return jsonify({"ok": False, "error": "Username and password are required."}), 400
     if len(password) < 8:
@@ -178,6 +180,7 @@ def users_delete(username):
         user_state.delete(target.get("id") or target["username"])
     if not delete_user(username):
         return jsonify({"ok": False, "error": f"User '{username}' not found."}), 404
+    disconnect_browsers(f"user:{username}")
     _audit("user.delete", ip=_req_ip(), user=_req_user(),
            detail={"username": username})
     return jsonify({"ok": True})
@@ -198,16 +201,22 @@ def users_change_password(username):
     # Self-service changes must confirm the current password; admins
     # resetting another user's password don't need it.
     if username == session.get("username"):
+        wait = begin_login(f"#password:{username}", _req_ip())
+        if wait:
+            return jsonify({"ok": False, "error": f"Too many attempts. Try again in {wait} second(s)."}), 429
         if not verify_password(username, d.get("current_password") or ""):
             _audit("user.change_password", ip=_req_ip(), user=_req_user(),
                    detail={"username": username}, result="error",
                    error="Current password incorrect")
             return jsonify({"ok": False, "error": "Current password is incorrect."}), 403
+        login_succeeded(f"#password:{username}", _req_ip())
     if not change_password(username, new_password):
         return jsonify({"ok": False, "error": f"User '{username}' not found."}), 404
     if username == session.get("username"):
         # Other sessions of this user are now invalid; keep this one.
         session["sv"] = int((find_user(username) or {}).get("session_version", 0))
+    else:
+        disconnect_browsers(f"user:{username}")
     _audit("user.change_password", ip=_req_ip(), user=_req_user(),
            detail={"username": username})
     return jsonify({"ok": True})
@@ -252,6 +261,10 @@ def user_settings_save():
     if "nav_layout" in patch and not _valid_nav_layout(patch["nav_layout"]):
         return jsonify({"ok": False, "error": "'nav_layout' must hold 'order' and "
                         "'advanced', both a list of tab names."}), 400
+    if "language" in patch:
+        from locales import available_languages
+        if patch["language"] not in ["", *(code for code, _ in available_languages())]:
+            return jsonify({"ok": False, "error": "Unknown language."}), 400
     for list_key in ("remote_aes", "dicomweb_presets", "cfind_presets"):
         if list_key in patch and not isinstance(patch[list_key], list):
             return jsonify({"ok": False, "error": f"'{list_key}' must be a list."}), 400

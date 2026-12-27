@@ -21,7 +21,7 @@ def _reset_login_rate_limiter():
         pass
     try:
         from web.routes import auth_routes
-        stores.append(auth_routes.record_login_failure.__globals__["_failed_logins"])
+        stores.append(auth_routes.begin_login.__globals__["_failed_logins"])
     except Exception:
         pass
     for store in stores:

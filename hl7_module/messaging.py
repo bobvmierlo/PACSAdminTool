@@ -5,6 +5,7 @@ Supports sending and receiving HL7 messages.
 
 import socket
 import threading
+import time
 import logging
 from collections import deque
 from datetime import datetime
@@ -17,6 +18,13 @@ logger = logging.getLogger(__name__)
 # MLLP framing characters
 MLLP_START = b'\x0b'
 MLLP_END   = b'\x1c\x0d'
+
+# Limits, so one sender cannot exhaust the memory or threads of the program.
+MAX_MESSAGE_BYTES   = 20 * 1024 * 1024   # large enough for an embedded PDF
+MAX_CONNECTIONS     = 50                 # handled at the same time
+IDLE_TIMEOUT        = 30                 # seconds without any data
+MESSAGE_TIMEOUT     = 120                # seconds for one whole message
+KEEP_CHARS          = 256 * 1024         # of a message, in the history
 
 HL7_AVAILABLE = True
 try:
@@ -44,6 +52,43 @@ def unwrap_mllp(data: bytes) -> str:
     return data.decode("latin-1", errors="replace")
 
 
+class MessageTooLarge(ValueError):
+    pass
+
+
+def receive_mllp(sock: socket.socket, max_bytes: int | None = None,
+                 deadline: float | None = None) -> bytes:
+    """Read until the end-of-message marker or until the other side closes.
+
+    Raises MessageTooLarge above *max_bytes* and TimeoutError when nothing
+    arrives within the socket's timeout or *deadline* (time.monotonic()) has
+    passed.
+    """
+    max_bytes = MAX_MESSAGE_BYTES if max_bytes is None else max_bytes
+    data = bytearray()
+    while True:
+        if deadline is not None and time.monotonic() > deadline:
+            raise TimeoutError("the message took too long to arrive")
+        chunk = sock.recv(65536)
+        if not chunk:
+            break
+        # The marker may be split over two chunks.
+        start = max(0, len(data) - len(MLLP_END) + 1)
+        data += chunk
+        if data.find(MLLP_END, start) >= 0:
+            break
+        if len(data) > max_bytes:
+            raise MessageTooLarge(f"the message is larger than {max_bytes // (1024 * 1024)} MB")
+    return bytes(data)
+
+
+def shorten(message: str) -> str:
+    """*message* as kept in the history: very long ones are cut off."""
+    if len(message) <= KEEP_CHARS:
+        return message
+    return message[:KEEP_CHARS] + f"… ({len(message) - KEEP_CHARS} more characters not kept)"
+
+
 def format_raw_bytes(data: bytes, label: str = "") -> str:
     """
     Format a raw byte buffer for debug display.
@@ -59,6 +104,7 @@ def format_raw_bytes(data: bytes, label: str = "") -> str:
     Carriage returns (0x0D = \\r) inside the HL7 message are shown as <CR>
     so segment boundaries are visible without breaking the log line.
     """
+    total, data = len(data), data[:KEEP_CHARS]
     parts = []
     for byte in data:
         if byte == 0x0D:
@@ -71,8 +117,9 @@ def format_raw_bytes(data: bytes, label: str = "") -> str:
             parts.append(chr(byte))       # printable ASCII — show as-is
         else:
             parts.append(f"<0x{byte:02X}>")  # everything else as hex
-    prefix = f"{label} ({len(data)} bytes):\n  " if label else ""
-    return prefix + "".join(parts)
+    prefix = f"{label} ({total} bytes):\n  " if label else ""
+    suffix = f"… ({total - len(data)} more bytes)" if total > len(data) else ""
+    return prefix + "".join(parts) + suffix
 
 
 def send_hl7(host: str, port: int, message: str,
@@ -96,14 +143,7 @@ def send_hl7(host: str, port: int, message: str,
             sock.sendall(raw_out)
 
             # Read response
-            response = b""
-            while True:
-                chunk = sock.recv(4096)
-                if not chunk:
-                    break
-                response += chunk
-                if MLLP_END in response:
-                    break
+            response = receive_mllp(sock, deadline=time.monotonic() + max(timeout, 60))
 
             # Log what we received
             if debug_callback:
@@ -179,19 +219,14 @@ class HL7Listener:
         self._sock = None
         self._thread = None
         self.running = False
+        self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         # Bounded so a long-running listener cannot grow memory without limit
         self.received_messages = deque(maxlen=500)
 
     def _handle_client(self, conn, addr):
         try:
-            data = b""
-            while True:
-                chunk = conn.recv(4096)
-                if not chunk:
-                    break
-                data += chunk
-                if MLLP_END in data:
-                    break
+            conn.settimeout(IDLE_TIMEOUT)
+            data = receive_mllp(conn, deadline=time.monotonic() + MESSAGE_TIMEOUT)
             if data:
                 # Log raw received bytes if debug is on
                 if self.debug_callback:
@@ -201,7 +236,7 @@ class HL7Listener:
                 self.received_messages.append({
                     "timestamp": datetime.now().isoformat(),
                     "from": str(addr),
-                    "message": msg
+                    "message": shorten(msg)
                 })
                 if self.callback:
                     self.callback(msg, addr)
@@ -215,10 +250,13 @@ class HL7Listener:
                     self.debug_callback(format_raw_bytes(raw_ack, f"TX ACK to {addr[0]}:{addr[1]}"))
 
                 conn.sendall(raw_ack)
+        except (MessageTooLarge, TimeoutError) as e:
+            logger.warning("HL7 connection from %s closed: %s", addr[0], e)
         except Exception as e:
             logger.error(f"HL7 client error: {e}")
         finally:
             conn.close()
+            self._slots.release()
 
     def _build_ack(self, message: str) -> str:
         """Build an ACK, swapping sender/receiver from the incoming MSH.
@@ -272,6 +310,11 @@ class HL7Listener:
                             self.reject_callback(addr[0])
                         except Exception:
                             logger.exception("HL7 reject callback failed")
+                    conn.close()
+                    continue
+                if not self._slots.acquire(blocking=False):
+                    logger.warning("HL7 listener refused %s: %d connections are open already",
+                                   addr[0], MAX_CONNECTIONS)
                     conn.close()
                     continue
                 t = threading.Thread(target=self._handle_client,

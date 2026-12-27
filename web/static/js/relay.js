@@ -1124,6 +1124,7 @@ async function relayRuleDrawOnSample(input) {
     let info = `${a.Modality || "?"} · ${a.Manufacturer || "?"} · ${a.ManufacturerModelName || "?"} · ${a.Columns || "?"}×${a.Rows || "?"}`;
     if (data.condition_matches === true) info += " — ✓ " + rt("rule_sample_match", "this rule's condition matches this image");
     else if (data.condition_matches === false) info += " — ✗ " + rt("rule_sample_nomatch", "this rule's condition does NOT match this image");
+    if (data.condition_error) info += " — ✗ " + data.condition_error;
     out.textContent = info;
     if (!data.preview) return;
     relayOpenDraw({ src: data.preview, info, pick: true, regions: _relayCollectRegions() });

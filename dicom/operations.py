@@ -7,6 +7,7 @@ Covers: C-FIND, C-STORE, C-MOVE, C-GET, DMWL, Storage Commitment, IOCM,
 import os
 import re
 import ssl
+import tempfile
 import threading
 import logging
 from datetime import datetime
@@ -72,6 +73,59 @@ def _path_inside(root: str, path: str) -> bool:
     """True when *path* resolves to a location inside *root*."""
     root = os.path.realpath(root)
     return os.path.realpath(path).startswith(root + os.sep)
+
+
+# C-STORE failure statuses (PS3.4 B.2.3). Anything but success tells the
+# sender to keep its copy, so these are returned whenever nothing was stored.
+STORE_OUT_OF_RESOURCES  = 0xA700
+STORE_CANNOT_UNDERSTAND = 0xC000
+
+_store_lock = threading.Lock()
+
+
+def _same_content(a: str, b: str) -> bool:
+    import filecmp
+    try:
+        return filecmp.cmp(a, b, shallow=False)
+    except OSError:
+        return False
+
+
+def store_received(ds, path: str) -> str:
+    """Save a received object at *path* and return where it ended up.
+
+    The object only appears under its name once it is written completely. An
+    object that is already there is never replaced: receiving the same one
+    again changes nothing, and different content under the same UID is kept
+    next to it as ``<uid>_2.dcm``, ``<uid>_3.dcm``, …
+    """
+    folder = os.path.dirname(path)
+    os.makedirs(folder, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=folder, suffix=".part")
+    os.close(fd)
+    try:
+        save_dataset(ds, tmp)
+        if os.name == "posix":           # mkstemp ignores the umask
+            mask = os.umask(0o077)
+            os.umask(mask)
+            os.chmod(tmp, 0o666 & ~mask)
+        base, ext = os.path.splitext(path)
+        with _store_lock:
+            target, n = path, 1
+            while os.path.exists(target):
+                if _same_content(tmp, target):
+                    os.utime(target)     # counts as received now
+                    return target
+                n += 1
+                target = f"{base}_{n}{ext}"
+            os.rename(tmp, target)
+        return target
+    finally:
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
+
 
 # All common storage SOPs for SCP listener
 STORAGE_SOPS = [
@@ -520,7 +574,14 @@ def c_get(local_ae_title: str, remote_host: str, remote_port: int,
         fname = os.path.join(storage_dir, f"{sop_uid}.dcm")
         if not _path_inside(storage_dir, fname):
             return 0xA700   # Out of resources — refuse rather than escape the dir
-        save_dataset(ds, fname)
+        try:
+            fname = store_received(ds, fname)
+        except Exception as exc:
+            logger.exception("C-GET: could not save %s", fname)
+            if callback:
+                callback(f"C-GET: could not save {os.path.basename(fname)}: {exc}")
+            return (STORE_OUT_OF_RESOURCES if isinstance(exc, OSError)
+                    else STORE_CANNOT_UNDERSTAND)
         received.append(fname)
         if callback:
             callback(f"C-GET received: {os.path.basename(fname)}")
@@ -951,12 +1012,15 @@ class SCPListener:
                  allowed_calling_aes: Optional[list] = None,
                  allowed_hosts: Optional[list] = None,
                  store_handler: Optional[Callable] = None,
-                 accept_storage_commitment: bool = True):
+                 accept_storage_commitment: bool = True,
+                 require_called_aet: bool = False):
         self.ae_title = ae_title
         # Optional replacement for the default "save to storage_dir" C-STORE
         # handler: called with the pynetdicom event, returns a status code.
         self.store_handler = store_handler
         self.accept_storage_commitment = accept_storage_commitment
+        # Refuse senders that call us by another AE title than ours.
+        self.require_called_aet = require_called_aet
         self.port = port
         self.tls = tls
         # Empty/None = accept any calling AE title / sender address.
@@ -1016,6 +1080,7 @@ class SCPListener:
         if self.allowed_calling_aes:
             # pynetdicom rejects associations from any other calling AE title.
             ae.require_calling_aet = self.allowed_calling_aes
+        ae.require_called_aet = self.require_called_aet
 
         # Broad transfer-syntax list so we accept any encoding a sender offers:
         # uncompressed (implicit/explicit), all JPEG variants, JPEG-LS, JPEG 2000,
@@ -1108,24 +1173,35 @@ class SCPListener:
         commit_fn = self.n_event_callback or self._log
 
         def handle_store(event):
-            ds = event.dataset
-            ds.file_meta = event.file_meta
-            ts      = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-            sop_uid = _uid_path_component(getattr(ds, "SOPInstanceUID", ""), ts)
-            stu_uid = _uid_path_component(getattr(ds, "StudyInstanceUID", ""), "unknown_study")
-            ser_uid = _uid_path_component(getattr(ds, "SeriesInstanceUID", ""), "unknown_series")
+            # Success only when the object really is on disk: a sender may
+            # delete its own copy after it.
+            try:
+                ds = event.dataset
+                ds.file_meta = event.file_meta
+                ts      = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+                sop_uid = _uid_path_component(getattr(ds, "SOPInstanceUID", ""), ts)
+                stu_uid = _uid_path_component(getattr(ds, "StudyInstanceUID", ""), "unknown_study")
+                ser_uid = _uid_path_component(getattr(ds, "SeriesInstanceUID", ""), "unknown_series")
+            except Exception as e:
+                log_fn(f"Store error: unreadable object: {e}")
+                return STORE_CANNOT_UNDERSTAND
             # Organise into Study/Series subdirectories so stacks land together.
-            series_dir = os.path.join(storage_dir, stu_uid, ser_uid)
-            fname = os.path.join(series_dir, f"{sop_uid}.dcm")
+            fname = os.path.join(storage_dir, stu_uid, ser_uid, f"{sop_uid}.dcm")
             if not _path_inside(storage_dir, fname):
                 log_fn(f"Store refused: unsafe path for SOP instance {sop_uid}")
-                return 0xA700
-            os.makedirs(series_dir, exist_ok=True)
+                return STORE_OUT_OF_RESOURCES
             try:
-                save_dataset(ds, fname)
-                log_fn(f"Stored: {fname}")
+                stored = store_received(ds, fname)
+            except OSError as e:
+                log_fn(f"Store error: {e} — reported to the sender as failed")
+                return STORE_OUT_OF_RESOURCES
             except Exception as e:
-                log_fn(f"Store error: {e}")
+                log_fn(f"Store error: {e} — reported to the sender as failed")
+                return STORE_CANNOT_UNDERSTAND
+            if stored != fname:
+                log_fn(f"Warning: another object with UID {sop_uid} was already here; "
+                       f"both are kept")
+            log_fn(f"Stored: {stored}")
             return 0x0000
 
         def handle_echo(event):
@@ -1241,6 +1317,13 @@ class SCPListener:
             restrictions.append(f"hosts: {', '.join(str(n) for n in networks)}")
         suffix = f" — accepting only {'; '.join(restrictions)}" if restrictions else ""
         self._log(f"SCP listening on port {self.port} as '{self.ae_title}'{suffix}")
+        if self.open_to_everyone:
+            self._log("Warning: every system on the network can send to this receiver. "
+                      "Set the allowed senders to restrict it.")
+
+    @property
+    def open_to_everyone(self) -> bool:
+        return not self.allowed_calling_aes and not self.allowed_hosts
 
     def stop(self):
         if self._server:

@@ -6,7 +6,8 @@ from flask import Blueprint, jsonify, request
 
 import web.context as ctx
 from web.audit import changes as _changes, log as _audit
-from web.auth import require_login, is_admin
+from web.auth import require_admin, is_admin
+from config.secrets import mask_presets, unmask_presets
 from web.helpers import _req_ip, _req_user
 
 logger = logging.getLogger(__name__)
@@ -37,8 +38,6 @@ _LOG_LEVELS   = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
 _MAX_ALLOWLIST = 256
 _MAX_AE_TITLE = 16
 
-# Keys in _CONFIG_SCHEMA that only admins may write
-_ADMIN_WRITE_KEYS = frozenset({"local_ae", "remote_aes", "dicomweb_presets", "hl7", "hl7_servers", "web", "dicom_tls", "audit_retention_days", "monitoring"})
 _MAX_HOST_LEN = 253
 
 
@@ -81,6 +80,8 @@ def _validate_config_payload(data: dict) -> str | None:
             return "local_ae.port must be an integer."
         if "port" in ae and not (1 <= ae["port"] <= 65535):
             return "local_ae.port must be between 1 and 65535."
+        if not isinstance(ae.get("require_called_aet", False), bool):
+            return "local_ae.require_called_aet must be a boolean."
         if "allowed_calling_aes" in ae:
             aes = ae["allowed_calling_aes"]
             if not isinstance(aes, list) or len(aes) > _MAX_ALLOWLIST:
@@ -160,6 +161,10 @@ def _validate_config_payload(data: dict) -> str | None:
             t = web["session_timeout_minutes"]
             if isinstance(t, bool) or not isinstance(t, int) or not (1 <= t <= 720):
                 return "web.session_timeout_minutes must be an integer between 1 and 720."
+        if "max_upload_mb" in web:
+            mb = web["max_upload_mb"]
+            if isinstance(mb, bool) or not isinstance(mb, int) or not (1 <= mb <= 102400):
+                return "web.max_upload_mb must be an integer between 1 and 102400."
         if "behind_https_proxy" in web and not isinstance(web["behind_https_proxy"], bool):
             return "web.behind_https_proxy must be a boolean."
     if "monitoring" in data:
@@ -180,7 +185,9 @@ def _validate_config_payload(data: dict) -> str | None:
 @bp.route("/api/config", methods=["GET"])
 def get_config():
     """Return the current config as JSON."""
-    config = ctx.config
+    # Nobody needs to see a stored password, not even an administrator.
+    config = {**ctx.config,
+              "dicomweb_presets": mask_presets(ctx.config.get("dicomweb_presets"))}
     if not is_admin() and (config.get("monitoring") or {}).get("webhook_url"):
         # Whoever knows this address can post messages in the channel.
         config = {**config, "monitoring": {**config["monitoring"], "webhook_url": ""}}
@@ -188,9 +195,12 @@ def get_config():
 
 
 @bp.route("/api/config", methods=["POST"])
-@require_login
+@require_admin
 def save_config_route():
-    """Validate and persist a config update from the browser."""
+    """Validate and persist a config update from the browser.
+
+    These settings apply to everyone; personal ones are at /api/user/settings.
+    """
     from config.manager import save_config
     from locales import set_language
 
@@ -205,11 +215,10 @@ def save_config_route():
     if error:
         logger.warning("Config update rejected: %s", error)
         return jsonify({"ok": False, "error": error}), 400
-    # Keys that touch system configuration require admin role
-    restricted = set(data.keys()) & _ADMIN_WRITE_KEYS
-    if restricted and not is_admin():
-        logger.warning("Non-admin attempted to write admin-only config keys: %s", sorted(restricted))
-        return jsonify({"ok": False, "error": "Admin access required."}), 403
+    if "dicomweb_presets" in data:
+        error = unmask_presets(data["dicomweb_presets"], ctx.config.get("dicomweb_presets"))
+        if error:
+            return jsonify({"ok": False, "error": error}), 400
     logger.debug("Config update keys: %s", list(data.keys()))
     changed = _changes({k: ctx.config.get(k) for k in data}, data)
     ctx.config.update(data)

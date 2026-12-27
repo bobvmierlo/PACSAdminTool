@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from .conditions import ConditionError, parse_condition
+from .conditions import ConditionError, ConditionTimeout, parse_condition
 
 __all__ = [
     "Signature", "ScriptError", "parse_script", "builtin_signatures", "serialize_rules",
@@ -295,6 +295,9 @@ def find_signature(ds, signatures: list[Signature] | None = None,
     *signatures* are checked in order; with *use_builtin* the shipped CTP
     library is appended (the relay passes its rules file, which already
     contains it, with use_builtin=False).
+
+    Raises ConditionTimeout when a rule cannot be evaluated in time: whether
+    it applies is then unknown, so the image must not count as "no rule".
     """
     candidates = list(signatures or [])
     if use_builtin:
@@ -305,6 +308,8 @@ def find_signature(ds, signatures: list[Signature] | None = None,
         try:
             if sig.condition.matches(ds):
                 return sig
+        except ConditionTimeout as exc:
+            raise ConditionTimeout(f"rule '{sig.name}': {exc}") from None
         except Exception:
             continue
     return None
@@ -414,10 +419,15 @@ def apply_blackout(ds, regions: list) -> int:
     fm = getattr(ds, "file_meta", None)
     ts = getattr(fm, "TransferSyntaxUID", None) if fm is not None else None
 
+    from dicom import check_pixel_size
     from dicom.video import is_video_transfer_syntax
     if ts is not None and is_video_transfer_syntax(str(ts)):
         raise PixelCleanError("pixel data is an MPEG/HEVC video stream; "
                               "burned-in text in video cannot be blacked out")
+    try:
+        check_pixel_size(ds)
+    except ValueError as exc:
+        raise PixelCleanError(str(exc)) from None
     if int(getattr(ds, "BitsAllocated", 8) or 8) == 1:
         raise PixelCleanError("1-bit pixel data is not supported for blackout")
 

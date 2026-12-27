@@ -230,30 +230,14 @@ def api_docs():
   <meta charset="UTF-8">
   <title>PACS Admin Tool \u2013 API Docs</title>
   <link rel="stylesheet"
-        href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css">
+        href="/static/swagger/swagger-ui.css">
 </head>
 <body>
   <div id="swagger-ui"></div>
-  <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
-  <script>
-    SwaggerUIBundle({
-      url: "/static/openapi.yaml",
-      dom_id: "#swagger-ui",
-      presets: [SwaggerUIBundle.presets.apis, SwaggerUIBundle.SwaggerUIStandalonePreset],
-      layout: "BaseLayout",
-    });
-  </script>
+  <script src="/static/swagger/swagger-ui-bundle.js"></script>
+  <script src="/static/js/api-docs.js"></script>
 </body>
 </html>"""
     resp = make_response(html, 200)
     resp.headers["Content-Type"] = "text/html; charset=utf-8"
-    # Override the strict default CSP so the CDN scripts can load for this page only.
-    resp.headers["Content-Security-Policy"] = (
-        "default-src 'self' https://cdn.jsdelivr.net; "
-        "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
-        "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
-        "img-src 'self' data: https://cdn.jsdelivr.net; "
-        "connect-src 'self'; "
-        "object-src 'none';"
-    )
     return resp

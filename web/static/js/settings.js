@@ -55,6 +55,7 @@ async function loadConfig() {
   document.getElementById("set-ae-port").value  = lae.port     || 11112;
   document.getElementById("set-ae-allowed-aes").value   = (lae.allowed_calling_aes || []).join(", ");
   document.getElementById("set-ae-allowed-hosts").value = (lae.allowed_hosts || []).join(", ");
+  document.getElementById("set-ae-require-called").checked = !!lae.require_called_aet;
   const dtls = appConfig.dicom_tls || {};
   document.getElementById("set-dicom-tls-enabled").checked = dtls.enabled || false;
   document.getElementById("set-dicom-tls-cert").value      = dtls.cert_file || "";
@@ -73,11 +74,9 @@ async function loadConfig() {
   document.getElementById("set-web-port").value  = web.port || 5000;
   document.getElementById("set-log-level").value = appConfig.log_level || "INFO";
   document.getElementById("set-session-timeout").value = web.session_timeout_minutes || 30;
+  document.getElementById("set-max-upload").value = web.max_upload_mb || 2048;
   document.getElementById("set-behind-proxy").checked  = !!web.behind_https_proxy;
   document.getElementById("set-audit-retention").value = appConfig.audit_retention_days || 365;
-  if (appConfig.language) {
-    document.getElementById("set-language").value = appConfig.language;
-  }
   // Set SCP / HL7 listener defaults from config
   document.getElementById("scp-ae").value          = lae.ae_title || "PACSADMIN";
   document.getElementById("scp-port").value         = lae.port     || 11112;
@@ -386,6 +385,7 @@ async function saveSettings() {
     port:     localPort,
     allowed_calling_aes: _splitList(document.getElementById("set-ae-allowed-aes").value),
     allowed_hosts:       _splitList(document.getElementById("set-ae-allowed-hosts").value),
+    require_called_aet:  document.getElementById("set-ae-require-called").checked,
   };
   const hl7DefaultPort = parsePort(document.getElementById("set-hl7-default-port").value);
   if (hl7DefaultPort === null) { toast(i18n("common.invalid_port", {port: document.getElementById("set-hl7-default-port").value.trim()}), "err"); return; }
@@ -400,6 +400,8 @@ async function saveSettings() {
   if (webPort === null) { toast(i18n("common.invalid_port", {port: document.getElementById("set-web-port").value.trim()}), "err"); return; }
   const sessionTimeout = parseInt(document.getElementById("set-session-timeout").value, 10);
   if (!(sessionTimeout >= 1 && sessionTimeout <= 720)) { toast(i18n("settings.session_timeout_invalid"), "err"); return; }
+  const maxUpload = parseInt(document.getElementById("set-max-upload").value, 10);
+  if (!(maxUpload >= 1 && maxUpload <= 102400)) { toast(i18n("settings.max_upload_invalid"), "err"); return; }
   const auditDays = parseInt(document.getElementById("set-audit-retention").value, 10);
   if (!(auditDays >= 1 && auditDays <= 3650)) { toast(i18n("settings.audit_retention_invalid"), "err"); return; }
   appConfig.web = {
@@ -407,6 +409,7 @@ async function saveSettings() {
     host: document.getElementById("set-web-host").value.trim(),
     port: webPort,
     session_timeout_minutes: sessionTimeout,
+    max_upload_mb: maxUpload,
     behind_https_proxy: document.getElementById("set-behind-proxy").checked,
   };
   const monitoring = readMonitorSettings();
@@ -466,6 +469,15 @@ async function importConfig(event) {
   try {
     const text = await file.text();
     const cfg  = JSON.parse(text);
+    // An export holds no passwords. Those this server knows are kept.
+    const known = JSON.stringify((appConfig.dicomweb_presets || []).map(p => [p.base_url, p.username || ""]));
+    let missing = false;
+    for (const p of cfg.dicomweb_presets || []) {
+      if (known.includes(JSON.stringify([p.base_url, p.username || ""]))) continue;
+      for (const key of ["password", "token"]) {
+        if (p[key] && /^\u2022+$/.test(p[key])) { p[key] = ""; missing = true; }
+      }
+    }
     const res  = await fetch("/api/config", {
       method:  "POST",
       headers: { "Content-Type": "application/json" },
@@ -478,7 +490,8 @@ async function importConfig(event) {
     }
     // Reload config into UI
     await loadConfig();
-    toast("Configuration imported successfully.", "ok");
+    toast(missing ? i18n("settings.import_passwords") : "Configuration imported successfully.",
+          missing ? "warn" : "ok");
     if (st) { st.textContent = "Imported."; setTimeout(() => st.textContent = "", 3000); }
   } catch (e) {
     toast("Import error: " + e, "err");
@@ -486,21 +499,25 @@ async function importConfig(event) {
 }
 
 async function saveUserPreferences() {
-  const patch = {
-    language:  document.getElementById("set-language").value,
-    log_level: document.getElementById("set-log-level").value,
-  };
-  const res = await fetch("/api/config", {
-    method:  "POST",
-    headers: { "Content-Type": "application/json" },
-    body:    JSON.stringify(patch),
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    toast(err.error || i18n("common.error"), "err");
-    return;
+  const language = document.getElementById("set-language").value;
+  if (!await _patchUserSettings({ language })) { toast(i18n("common.error"), "err"); return; }
+  userSettings.language = language;
+  if (isAdminUser()) {
+    // An administrator's language is also the default for everyone who has
+    // not chosen one; the log level is a setting of the server.
+    const patch = { language, log_level: document.getElementById("set-log-level").value };
+    const res = await fetch("/api/config", {
+      method:  "POST",
+      headers: { "Content-Type": "application/json" },
+      body:    JSON.stringify(patch),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      toast(err.error || i18n("common.error"), "err");
+      return;
+    }
+    Object.assign(appConfig, patch);
   }
-  Object.assign(appConfig, patch);
   const s = document.getElementById("pref-save-status");
   s.textContent = i18n("settings.saved_web");
   setTimeout(() => s.textContent = "", 3000);

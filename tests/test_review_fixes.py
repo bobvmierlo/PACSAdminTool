@@ -288,7 +288,7 @@ class TestLoginLockout:
 
         auth._failed_logins.clear()
         for _ in range(auth.LOGIN_MAX_FAILURES):
-            auth.record_login_failure("bob", "10.0.0.1")
+            assert auth.begin_login("bob", "10.0.0.1") == 0
         assert auth.login_lockout_remaining("bob", "10.0.0.1") > 0
 
         # Age all failures past the lockout window
@@ -353,8 +353,8 @@ class TestAnonymizerHardening:
         with zipfile.ZipFile(io.BytesIO(resp.data)) as zf:
             names = zf.namelist()
             assert "ANONYMIZATION_WARNINGS.txt" not in names
-            ds1 = pydicom.dcmread(io.BytesIO(zf.read("f1.dcm")))
-            ds2 = pydicom.dcmread(io.BytesIO(zf.read("f2.dcm")))
+            ds1 = pydicom.dcmread(io.BytesIO(zf.read("00001.dcm")))
+            ds2 = pydicom.dcmread(io.BytesIO(zf.read("00002.dcm")))
 
         # Private tag gone
         assert pydicom.tag.Tag(0x0009, 0x0010) not in ds1
@@ -378,7 +378,7 @@ class TestAnonymizerHardening:
         )
         assert resp.status_code == 200
         with zipfile.ZipFile(io.BytesIO(resp.data)) as zf:
-            ds = pydicom.dcmread(io.BytesIO(zf.read("f1.dcm")))
+            ds = pydicom.dcmread(io.BytesIO(zf.read("00001.dcm")))
         assert str(ds.StudyInstanceUID) == "1.2.3"
 
     def test_burned_in_annotation_warning(self, authed_client):
@@ -392,4 +392,4 @@ class TestAnonymizerHardening:
         with zipfile.ZipFile(io.BytesIO(resp.data)) as zf:
             assert "ANONYMIZATION_WARNINGS.txt" in zf.namelist()
             text = zf.read("ANONYMIZATION_WARNINGS.txt").decode()
-        assert "burn.dcm" in text
+        assert "00001.dcm" in text and "burn.dcm" not in text

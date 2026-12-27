@@ -22,6 +22,9 @@ COPY __version__.py webmain.py admin_cli.py winservice.py ./
 # Config and logs are stored under PACS_DATA_DIR.
 # Mount a volume here so data persists across container restarts.
 ENV PACS_DATA_DIR=/data
+# Inside a container the server must listen on every address; which of them
+# are reachable is decided by the published ports.
+ENV PACS_WEB_HOST=0.0.0.0
 VOLUME ["/data"]
 
 EXPOSE 5000

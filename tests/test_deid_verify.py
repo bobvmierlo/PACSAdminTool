@@ -159,7 +159,7 @@ class TestAnonymizerRoute:
         resp = self._post(authed_client, ds, profile=profile)
         assert resp.status_code == 200 and resp.headers["X-Anonymize-Failed"] == "0"
         with zipfile.ZipFile(io.BytesIO(resp.data)) as zf:
-            out = pydicom.dcmread(io.BytesIO(zf.read("0_a.dcm")))
+            out = pydicom.dcmread(io.BytesIO(zf.read("00001.dcm")))
             report = zf.read("ANONYMIZATION_WARNINGS.txt").decode()
         text = str(out)
         for secret in ("Linden", "4711815", "ACC20261", "1.2.3.4", "19600312"):
@@ -174,7 +174,7 @@ class TestAnonymizerRoute:
         resp = self._post(authed_client, [make(), bad])
         assert resp.headers["X-Anonymize-Failed"] == "1"
         with zipfile.ZipFile(io.BytesIO(resp.data)) as zf:
-            assert "1_a.dcm" not in zf.namelist()
+            assert "00002.dcm" not in zf.namelist()
             assert "NOT in this archive" in zf.read("ANONYMIZATION_WARNINGS.txt").decode()
         assert self._post(authed_client, bad).status_code == 400
 
@@ -182,5 +182,5 @@ class TestAnonymizerRoute:
         resp = self._post(authed_client, make(), profile="mine",
                           custom_tags=json.dumps(["(0010,0030)"]))
         with zipfile.ZipFile(io.BytesIO(resp.data)) as zf:
-            out = pydicom.dcmread(io.BytesIO(zf.read("0_a.dcm")))
+            out = pydicom.dcmread(io.BytesIO(zf.read("00001.dcm")))
         assert out.AccessionNumber == "ACC20261"

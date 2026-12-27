@@ -25,13 +25,28 @@ The expression is parsed into a small tree — nothing is ever passed to eval().
 from __future__ import annotations
 
 import re
+import re._parser as _sre
 from dataclasses import dataclass
+
+import regex as timed_regex      # like re, but a match can be given a time limit
 
 __all__ = ["ConditionError", "parse_condition", "Condition", "attribute_value"]
 
 
 class ConditionError(ValueError):
     """Raised for a syntax error in a condition expression."""
+
+
+class ConditionTimeout(ConditionError):
+    """Raised when a regular expression takes too long to evaluate."""
+
+
+# Some expressions, such as (a+)+$, take practically forever on a short text.
+REGEX_TIMEOUT_SECONDS = 0.5
+_MAX_REGEX_LENGTH     = 500
+_MAX_REGEX_TEXT       = 10_000
+_MAX_REGEX_SIZE       = 20_000
+_MAX_CONDITION_LENGTH = 20_000
 
 
 _METHODS_WITH_ARG = {
@@ -51,6 +66,46 @@ _TOKEN_RE = re.compile(r"""
     )""", re.VERBOSE)
 
 
+def _compiled_size(tree) -> int:
+    """Roughly how large an expression becomes once it is compiled.
+
+    Required repetitions are written out, so (a{1000}){1000} or twenty nested
+    (…)+ would fill the memory before anything is matched.
+    """
+    size = 0
+    for op, arg in tree:
+        if op in (_sre.MAX_REPEAT, _sre.MIN_REPEAT, _sre.POSSESSIVE_REPEAT):
+            size += _compiled_size(arg[2]) * (min(int(arg[0]), _MAX_REGEX_SIZE) + 1)
+        elif isinstance(arg, (tuple, list)):
+            size += 1 + sum(_nested_size(part) for part in arg)
+        else:
+            size += 1 + _nested_size(arg)
+        if size > _MAX_REGEX_SIZE:
+            break
+    return size
+
+
+def _nested_size(part) -> int:
+    if isinstance(part, _sre.SubPattern):
+        return _compiled_size(part)
+    if isinstance(part, list):                      # the branches of a|b
+        return sum(_nested_size(p) for p in part)
+    return 0
+
+
+def _compile_regex(text: str):
+    """Compile *text* for use with a time limit; ConditionError if it is bad."""
+    if len(text) > _MAX_REGEX_LENGTH:
+        raise ConditionError("a regular expression can have at most "
+                             f"{_MAX_REGEX_LENGTH} characters")
+    try:
+        if _compiled_size(_sre.parse(text)) > _MAX_REGEX_SIZE:
+            raise ConditionError(f"the regular expression {text!r} repeats too much")
+        return timed_regex.compile(text)
+    except (re.error, timed_regex.error, RecursionError, OverflowError) as exc:
+        raise ConditionError(f"invalid regular expression {text!r}: {exc}") from None
+
+
 # ── AST ──────────────────────────────────────────────────────────────────────
 
 @dataclass
@@ -58,7 +113,7 @@ class _Test:
     path: list            # list of keyword strings or (group, elem) tuples
     method: str           # lower-cased method name
     arg: str | None
-    regex: re.Pattern | None = None
+    regex: timed_regex.Pattern | None = None
 
     def evaluate(self, ds) -> bool:
         present, value = attribute_value(ds, self.path)
@@ -85,7 +140,14 @@ class _Test:
         if m == "endswithignorecase":
             return value.lower().endswith(arg.lower())
         if m == "matches":
-            return bool(self.regex.fullmatch(value))
+            if len(value) > _MAX_REGEX_TEXT:
+                raise ConditionTimeout("the value is too long for a regular expression")
+            try:
+                return bool(self.regex.fullmatch(
+                    value, timeout=REGEX_TIMEOUT_SECONDS, concurrent=True))
+            except TimeoutError:
+                raise ConditionTimeout(
+                    f"the regular expression {arg!r} takes too long") from None
         if m in ("islessthan", "isgreaterthan"):
             # CTP: strip everything but digits and '.', false when unparsable.
             try:
@@ -188,10 +250,7 @@ def _tokenize(source: str) -> list:
                 raise ConditionError(f"unknown method {m.group('method')!r}")
             regex = None
             if method == "matches":
-                try:
-                    regex = re.compile(arg)
-                except re.error as exc:
-                    raise ConditionError(f"invalid regular expression {arg!r}: {exc}")
+                regex = _compile_regex(arg)
             try:
                 path = _parse_path(m.group("attr"))
             except ValueError:
@@ -284,8 +343,13 @@ def parse_condition(source: str) -> Condition:
     source = strip_comments(source or "").strip()
     if not source:
         return Condition("", _Literal(True))
+    if len(source) > _MAX_CONDITION_LENGTH:
+        raise ConditionError(f"a condition can have at most {_MAX_CONDITION_LENGTH} characters")
     parser = _Parser(_tokenize(source))
-    tree = parser.parse_or()
+    try:
+        tree = parser.parse_or()
+    except RecursionError:
+        raise ConditionError("the condition is nested too deeply") from None
     if parser.i != len(parser.tokens):
         raise ConditionError("unexpected text after the end of the condition")
     return Condition(source, tree)

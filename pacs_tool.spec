@@ -24,7 +24,7 @@ all_hidden    = (
     + pydicom_hiddenimports
     + collect_submodules('pynetdicom')
     + collect_submodules('pydicom')
-    + ['hl7', 'tkinter', 'tkinter.ttk', 'tkinter.messagebox',
+    + ['hl7', 'regex', 'tkinter', 'tkinter.ttk', 'tkinter.messagebox',
        'tkinter.filedialog', 'tkinter.scrolledtext',
        'threading', 'socket', 'json', 'csv', 'logging']
     + collect_submodules('pystray')

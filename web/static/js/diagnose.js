@@ -269,10 +269,8 @@ function diagDownloadReport() {
 
 function diagDownloadCSV() {
   if (!_diagResult) return;
-  // A leading = + - @ would make a spreadsheet read the value as a formula.
-  const esc = v => `"${String(v ?? "").replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"`;
   const cols = ["sop_uid", "series_uid", "number", "sop_class", "sop_name", "ts_name", "frames", "size"];
   const rows = [[...cols, "retrieve", "problems"].join(",")].concat(_diagResult.objects.map(o =>
-    [...cols.map(c => esc(o[c])), esc(_diagState(o.state)), esc(_diagIssues(o.issues))].join(",")));
+    [...cols.map(c => csvCell(o[c])), csvCell(_diagState(o.state)), csvCell(_diagIssues(o.issues))].join(",")));
   downloadText("study_diagnosis_objects.csv", "\ufeff" + rows.join("\r\n"), "text/csv");
 }

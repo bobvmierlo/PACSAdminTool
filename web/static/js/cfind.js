@@ -188,9 +188,8 @@ async function doCMove() { return doRetrieve(); }
 function exportCFindCSV() {
   if (!cfindResults.length) { toast("No results to export.", "warn"); return; }
   const cols = ["PatientID","PatientName","StudyDate","Modality","Accession","Description","StudyUID"];
-  const esc  = v => `"${String(v).replace(/"/g, '""')}"`;
   const rows = [cols.join(",")].concat(
-    cfindResults.map(r => cols.map(c => esc(r[c] ?? "")).join(","))
+    cfindResults.map(r => cols.map(c => csvCell(r[c])).join(","))
   );
   downloadText("cfind_results.csv", rows.join("\r\n"), "text/csv");
 }

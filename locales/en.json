@@ -107,7 +107,8 @@
     "no": "no",
     "change": "Change",
     "show_log": "Show full log",
-    "hide_log": "Collapse"
+    "hide_log": "Collapse",
+    "admin_only": "Only an administrator can do this."
   },
   "cfind": {
     "query_scp": "Query / Retrieve SCP",
@@ -342,7 +343,8 @@
     "stats_refresh": "Analyse",
     "edit_file": "Edit Tags…",
     "edit_loading": "Loading file into editor…",
-    "edit_no_files": "No files in this series."
+    "edit_no_files": "No files in this series.",
+    "ask_admin_start": "The DICOM receiver is stopped. Ask an administrator to start it."
   },
   "settings": {
     "admin_only_notice": "System settings are managed by an administrator. You can view but not change these settings.",
@@ -381,7 +383,7 @@
     "web_server": "Web Server",
     "web_host": "Host",
     "web_port": "Port",
-    "web_note": "Changes take effect after restarting the application.",
+    "web_note": "127.0.0.1 = only this computer, 0.0.0.0 = the whole network. Changes take effect after restarting the application.",
     "language": "Language",
     "language_label": "Interface Language:",
     "language_note": "Changes take effect after restart (desktop) or page reload (web).",
@@ -425,7 +427,11 @@
     "audit_retention_note": "The whole log folder is limited to 500 MB. When that limit is reached the oldest logs are deleted first, so the audit log may be kept for less time than configured.",
     "behind_proxy": "Running behind an HTTPS reverse proxy",
     "behind_proxy_note": "Enable only when every request reaches the app through a reverse proxy that terminates HTTPS. The app then uses the client address from X-Forwarded-For in the audit log and only sends the session cookie over HTTPS. Takes effect after restarting the application.",
-    "dicom_tls_no_ca_note": "Without a CA bundle the connection is encrypted, but the identity of the other side is not checked. Add the CA that signed the remote certificates for full protection."
+    "dicom_tls_no_ca_note": "Without a CA bundle the connection is encrypted, but the identity of the other side is not checked. Add the CA that signed the remote certificates for full protection.",
+    "require_called_aet": "Refuse senders that call this receiver by another AE title",
+    "max_upload": "Largest upload (MB)",
+    "max_upload_invalid": "The largest upload must be between 1 and 102400 MB.",
+    "import_passwords": "Settings imported. An export holds no passwords: enter those of the DICOMweb servers again."
   },
   "help": {
     "topics": "Topics",
@@ -506,7 +512,15 @@
     "alert_quarantine_text": "These images were held back and have not been sent.",
     "alert_listen": "Relay {name} cannot receive",
     "alert_send": "Relay {name}: sending fails",
-    "alert_waiting": "{n} image(s) are waiting."
+    "alert_waiting": "{n} image(s) are waiting.",
+    "alert_scp_open": "The DICOM receiver accepts every sender",
+    "alert_scp_open_text": "Fill in the allowed AE titles or sender addresses, then restart the receiver.",
+    "alert_hl7_open": "The HL7 listener accepts every sender",
+    "alert_hl7_open_text": "Fill in the allowed sender addresses, then restart the listener.",
+    "alert_dicom_tls_no_ca": "DICOM TLS does not check who is on the other side",
+    "alert_dicom_tls_no_ca_text": "Set a CA file, so a connection to an impostor is refused.",
+    "alert_no_https": "This connection is not encrypted",
+    "alert_no_https_text": "Passwords and patient data can be read on the network. Use a certificate or an HTTPS proxy (see the README)."
   },
   "inspector": {
     "title": "DICOM File Inspector",

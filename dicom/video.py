@@ -143,7 +143,7 @@ def transcode_to_mp4(data: bytes, remux_only: bool = False) -> bytes:
             fh.write(data)
         proc = subprocess.run(
             ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-             "-i", src, *codec_args,
+             "-nostdin", "-protocol_whitelist", "file", "-i", src, *codec_args,
              # faststart puts the index first so playback can begin before the
              # whole file has been fetched.
              "-movflags", "+faststart", dst],

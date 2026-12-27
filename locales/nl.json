@@ -107,7 +107,8 @@
     "no": "nee",
     "change": "Wijzig",
     "show_log": "Volledig logboek tonen",
-    "hide_log": "Inklappen"
+    "hide_log": "Inklappen",
+    "admin_only": "Alleen een beheerder kan dit doen."
   },
   "cfind": {
     "query_scp": "Query / Retrieve SCP",
@@ -342,7 +343,8 @@
     "stats_refresh": "Analyseren",
     "edit_file": "Tags bewerken…",
     "edit_loading": "Bestand laden in editor…",
-    "edit_no_files": "Geen bestanden in deze serie."
+    "edit_no_files": "Geen bestanden in deze serie.",
+    "ask_admin_start": "De DICOM-ontvanger staat uit. Vraag een beheerder om hem te starten."
   },
   "settings": {
     "admin_only_notice": "Systeeminstellingen worden beheerd door een beheerder. U kunt deze instellingen bekijken maar niet wijzigen.",
@@ -381,7 +383,7 @@
     "web_server": "Webserver",
     "web_host": "Host",
     "web_port": "Poort",
-    "web_note": "Wijzigingen worden van kracht na herstart van de applicatie.",
+    "web_note": "127.0.0.1 = alleen deze computer, 0.0.0.0 = het hele netwerk. Wijzigingen gelden na een herstart van de applicatie.",
     "language": "Taal",
     "language_label": "Interfacetaal:",
     "language_note": "Wijzigingen worden van kracht na herstart (desktop) of pagina vernieuwen (web).",
@@ -425,7 +427,11 @@
     "audit_retention_note": "De hele logmap is begrensd op 500 MB. Wordt die grens bereikt, dan worden de oudste logs eerst verwijderd; de auditlog kan dan korter bewaard blijven dan ingesteld.",
     "behind_proxy": "Draait achter een HTTPS-reverse-proxy",
     "behind_proxy_note": "Alleen inschakelen als elk verzoek via een reverse proxy binnenkomt die HTTPS afhandelt. De app gebruikt dan het clientadres uit X-Forwarded-For in de auditlog en stuurt de sessiecookie alleen via HTTPS. Werkt na herstarten van de applicatie.",
-    "dicom_tls_no_ca_note": "Zonder CA-bundel is de verbinding versleuteld, maar wordt de identiteit van de andere kant niet gecontroleerd. Voeg de CA toe die de certificaten van de tegenpartij heeft ondertekend voor volledige bescherming."
+    "dicom_tls_no_ca_note": "Zonder CA-bundel is de verbinding versleuteld, maar wordt de identiteit van de andere kant niet gecontroleerd. Voeg de CA toe die de certificaten van de tegenpartij heeft ondertekend voor volledige bescherming.",
+    "require_called_aet": "Weiger afzenders die deze ontvanger met een andere AE-titel aanroepen",
+    "max_upload": "Grootste upload (MB)",
+    "max_upload_invalid": "De grootste upload moet tussen 1 en 102400 MB liggen.",
+    "import_passwords": "Instellingen geïmporteerd. In een export staan geen wachtwoorden: vul die van de DICOMweb-servers opnieuw in."
   },
   "help": {
     "topics": "Onderwerpen",
@@ -506,7 +512,15 @@
     "alert_quarantine_text": "Deze beelden zijn tegengehouden en niet verstuurd.",
     "alert_listen": "Relay {name} kan niet ontvangen",
     "alert_send": "Relay {name}: verzenden mislukt",
-    "alert_waiting": "{n} beeld(en) wachten."
+    "alert_waiting": "{n} beeld(en) wachten.",
+    "alert_scp_open": "De DICOM-ontvanger accepteert elke afzender",
+    "alert_scp_open_text": "Vul de toegestane AE-titels of adressen in en herstart de ontvanger.",
+    "alert_hl7_open": "De HL7-listener accepteert elke afzender",
+    "alert_hl7_open_text": "Vul de toegestane adressen in en herstart de listener.",
+    "alert_dicom_tls_no_ca": "DICOM-TLS controleert niet wie er aan de andere kant zit",
+    "alert_dicom_tls_no_ca_text": "Stel een CA-bestand in, zodat een verbinding met een bedrieger wordt geweigerd.",
+    "alert_no_https": "Deze verbinding is niet versleuteld",
+    "alert_no_https_text": "Wachtwoorden en patiëntgegevens zijn op het netwerk te lezen. Gebruik een certificaat of een HTTPS-proxy (zie de README)."
   },
   "inspector": {
     "title": "DICOM Bestandsinspector",

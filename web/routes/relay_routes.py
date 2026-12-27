@@ -688,6 +688,7 @@ def relay_rules_test():
     """Which rule matches an uploaded file, and how it looks after blackout."""
     import pydicom
     from dicom.deid import pixels as px
+    from dicom.deid.conditions import ConditionError, ConditionTimeout, parse_condition
     err = _ready()
     if err:
         return err
@@ -699,7 +700,11 @@ def relay_rules_test():
     except Exception as exc:
         return jsonify({"ok": False, "error": f"Not a readable DICOM file: {exc}"}), 400
     rules = _mgr().site_signatures()
-    sig = px.find_signature(ds, rules, use_builtin=False)
+    cond_error = ""
+    try:
+        sig = px.find_signature(ds, rules, use_builtin=False)
+    except ConditionTimeout as exc:
+        sig, cond_error = None, str(exc)
     risk = px.assess_risk(ds)
     attrs = {}
     for kw in ("Modality", "Manufacturer", "ManufacturerModelName", "Rows", "Columns",
@@ -713,12 +718,14 @@ def relay_rules_test():
     cond_match = None
     cond_src = (request.form.get("condition") or "").strip()
     if cond_src:
-        from dicom.deid.conditions import ConditionError, parse_condition
         try:
             cond_match = parse_condition(cond_src).matches(ds)
+        except ConditionTimeout as exc:
+            cond_error = str(exc)
         except ConditionError:
             cond_match = None
     result = {"ok": True, "signature": sig_dict, "risk": risk, "condition_matches": cond_match,
+              "condition_error": cond_error,
               "suggested_condition": px.suggest_condition(ds), "attributes": attrs}
     if "PixelData" in ds:
         from web.routes.scp_routes import _render_frame

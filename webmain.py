@@ -40,6 +40,9 @@ from __version__ import __version__ as APP_VERSION
 logger = logging.getLogger(__name__)
 
 
+_LOOPBACK = ("127.0.0.1", "::1", "localhost")
+
+
 def _shutdown():
     """Cleanly shut down the web server."""
     logger.info("Shutdown requested via system tray")
@@ -122,7 +125,15 @@ def _run_server(args, parser=None, service=False):
         for _tls_path in (args.cert, args.key):
             if not os.path.isfile(_tls_path):
                 _fail(f"TLS file not found: {_tls_path}")
-        ssl_context = (args.cert, args.key)
+        from web.httpserver import tls_context
+        try:
+            ssl_context = tls_context(args.cert, args.key)
+        except OSError as exc:            # includes ssl.SSLError
+            _fail(f"The TLS certificate or key cannot be used: {exc}")
+
+    # The debugger can run any code, so it must never be reachable from outside.
+    if args.debug and args.host not in _LOOPBACK:
+        _fail("--debug can only be used with --host 127.0.0.1.")
 
     scheme = "https" if ssl_context else "http"
     # When binding to all interfaces (0.0.0.0) show localhost URL for convenience
@@ -171,6 +182,14 @@ def _run_server(args, parser=None, service=False):
         # Only send the session cookie over HTTPS when TLS is active
         app.config["SESSION_COOKIE_SECURE"] = True
 
+    behind_proxy = bool(app.config.get("BEHIND_HTTPS_PROXY"))
+    if args.host in _LOOPBACK:
+        logger.info("Only reachable from this computer. To let other computers connect, set "
+                    "Settings > Web Server > Host to 0.0.0.0 (or use --host 0.0.0.0).")
+    elif not ssl_context and not behind_proxy:
+        logger.warning("Passwords and patient data are sent unencrypted over the network. Use "
+                       "--cert and --key, or an HTTPS reverse proxy (see the README).")
+
     if not service:
         print(f"""
   +--------------------------------------------------+
@@ -214,12 +233,14 @@ def _run_server(args, parser=None, service=False):
 
     # socketio.run() is used instead of app.run() because Flask-SocketIO
     # needs to manage the server to support WebSocket connections.
+    from web.httpserver import request_handler
     try:
         run_kwargs = dict(
             host=args.host,
             port=args.port,
             debug=args.debug and not service,
             allow_unsafe_werkzeug=True,   # needed for newer Werkzeug versions
+            request_handler=request_handler(behind_proxy),
         )
         if ssl_context:
             run_kwargs["ssl_context"] = ssl_context
@@ -244,7 +265,9 @@ if __name__ == "__main__":
         admin_cli.ensure_console(_interactive or "--elevated" in sys.argv[1:])
 
     # ── Load config so we can use web.host / web.port as defaults
-    from config.manager import load_config
+    from config.fileutil import restrict_new_files
+    from config.manager import create_first_config, load_config
+    restrict_new_files()
     _cfg_web = load_config().get("web", {})
 
     # ── Parse command-line arguments so the user can customise host/port
@@ -253,7 +276,7 @@ if __name__ == "__main__":
     #    options were given explicitly.
     parser = argparse.ArgumentParser(description="PACS Admin Tool Web Server")
     parser.add_argument("--host", default=None,
-        help="Host to listen on. Use 0.0.0.0 to allow network access (default: config or 0.0.0.0)")
+        help="Host to listen on. Use 0.0.0.0 to allow network access (default: the setting; 127.0.0.1 = only this computer on a new installation)")
     parser.add_argument("--port", type=int, default=None,
         help="Port to listen on (default: config or 5000)")
     parser.add_argument("--debug", action="store_true",
@@ -283,7 +306,12 @@ if __name__ == "__main__":
     if _svc_result is not None:
         admin_cli.finish(_svc_result)
 
-    # ── Fill in host/port from config.json when not given
+    # ── Fill in host/port from config.json when not given. PACS_WEB_HOST is
+    #    set in the Docker image, where only 0.0.0.0 makes sense.
+    if args.host is None:
+        args.host = os.environ.get("PACS_WEB_HOST", "").strip() or None
+    if create_first_config(args.host):
+        _cfg_web = load_config().get("web", {})
     if args.host is None:
         args.host = _cfg_web.get("host", "0.0.0.0")
     if args.port is None:

@@ -6,8 +6,8 @@ Stores and loads AE configurations, presets, and settings.
 import json
 import logging
 import os
-import stat
-import tempfile
+
+from config.fileutil import write_json_atomic
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +26,8 @@ DEFAULT_CONFIG = {
         # Storage SCP sender restrictions; empty = accept everyone.
         "allowed_calling_aes": [],
         "allowed_hosts": [],   # IP addresses and/or CIDR networks
+        # Refuse senders that call us by another AE title than ours.
+        "require_called_aet": False,
     },
     "remote_aes": [],
     "dicom_tls": {
@@ -67,6 +69,7 @@ DEFAULT_CONFIG = {
         "port": 5000,
         # Log out after this many minutes without activity.
         "session_timeout_minutes": 30,
+        "max_upload_mb": 2048,       # per request
         # Set when the app is only reachable through an HTTPS reverse proxy.
         "behind_https_proxy": False,
     },
@@ -132,29 +135,25 @@ def load_config() -> dict:
 
 
 def save_config(config: dict):
-    config_dir = os.path.dirname(CONFIG_PATH)
-    os.makedirs(config_dir, exist_ok=True)
-    # Write to a temp file in the same directory, then atomically replace.
-    # This prevents a half-written config if the process crashes mid-write.
-    fd, tmp_path = tempfile.mkstemp(dir=config_dir, suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w") as f:
-            json.dump(config, f, indent=2)
-        # Restrict permissions to owner-only (rw-------) so that credentials
-        # stored in the config (e.g. future TLS keys, passwords) are not readable
-        # by other users on the same system.  No-op on Windows.
-        try:
-            os.chmod(tmp_path, stat.S_IRUSR | stat.S_IWUSR)
-        except OSError:
-            pass
-        os.replace(tmp_path, CONFIG_PATH)
-    except BaseException:
-        # Clean up the temp file if anything goes wrong
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
-        raise
+    # Owner-only: the file holds passwords (of DICOMweb servers, for example).
+    write_json_atomic(CONFIG_PATH, config, indent=2)
+
+
+def create_first_config(web_host: str | None = None) -> bool:
+    """Settings of a new installation, stricter than what older ones have.
+
+    A new installation is only reachable from the computer itself until
+    someone chooses otherwise. Does nothing when there already are settings
+    or accounts. Returns whether the settings were created.
+    """
+    if os.path.exists(CONFIG_PATH) or os.path.exists(os.path.join(APP_DIR, "users.json")):
+        return False
+    config = _deep_merge(DEFAULT_CONFIG, {
+        "web": {"host": web_host or "127.0.0.1"},
+        "local_ae": {"require_called_aet": True},
+    })
+    save_config(config)
+    return True
 
 
 def get_remote_ae(config: dict, name: str) -> dict | None:

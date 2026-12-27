@@ -277,6 +277,9 @@ def install(args, port_in_use=None) -> int:
     scheme = "https" if args.cert else "http"
     shown = "localhost" if host in ("0.0.0.0", "::", "") else host
     print(f"  Running:     {scheme}://{shown}:{port}")
+    if not args.host:
+        print("  A new installation is only reachable from this computer. To let others\n"
+              "  connect: Settings > Web Server > Host 0.0.0.0, then restart the service.")
     return 0
 
 
