@@ -305,7 +305,8 @@ class TestReceiveDirectory:
         assert not r.get_json()["ok"]
 
     def test_non_admin_limited_to_default_dir(self, regular, tmp_path):
-        r = regular.post("/api/scp/start", json={"port": _free_port(),
+        r = regular.post("/api/dicom/get", json={"host": "127.0.0.1", "port": 104,
+                                                 "ae_title": "X", "study_uid": "1.2",
                                                  "save_dir": str(tmp_path / "other")})
         assert r.status_code == 400
 

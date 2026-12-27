@@ -876,6 +876,8 @@
     [data-theme="dark"] .inp-clear:hover { color: #94a3b8; }
     [data-theme="dark"] .ae-dot { background: #374151; }
     [data-theme="dark"] details summary { color: #94a3b8; }
+    /* The logs are only for administrators. */
+    body.not-admin [data-tab="logs"] { display: none !important; }
   </style>
 </head>
 
@@ -1537,7 +1539,7 @@
           </div>
         </div>
         <div class="btn-row" style="margin-top:12px">
-          <button class="btn primary" id="hl7-listen-btn" onclick="toggleHL7Listener()" data-i18n="hl7.start_hl7_web">&#9654; Start HL7 Listener</button>
+          <button class="btn primary" id="hl7-listen-btn" data-admin-only onclick="toggleHL7Listener()" data-i18n="hl7.start_hl7_web">&#9654; Start HL7 Listener</button>
           <span class="badge stopped" id="hl7-listen-badge" data-i18n="common.stopped">Stopped</span>
           <label style="display:flex; align-items:center; gap:6px; font-size:13px; color:#555; margin-left:8px">
             <input type="checkbox" id="hl7-recv-debug">
@@ -1662,7 +1664,7 @@
         <div class="field"><label data-i18n="scp.save_to_web">Save received files to</label><input id="scp-dir" value=""></div>
       </div>
       <div class="btn-row" style="margin-top:12px">
-        <button class="btn primary" id="scp-btn" onclick="toggleSCP()" data-i18n="scp.start_scp_web">&#9654; Start DICOM Storage Listener</button>
+        <button class="btn primary" id="scp-btn" data-admin-only onclick="toggleSCP()" data-i18n="scp.start_scp_web">&#9654; Start DICOM Storage Listener</button>
         <span class="badge stopped" id="scp-badge" data-i18n="common.stopped">Stopped</span>
       </div>
     </div>
@@ -2888,6 +2890,10 @@
         <div class="field"><label data-i18n="settings.scp_allowed_aes">Allowed calling AE titles (Storage SCP)</label><input id="set-ae-allowed-aes" placeholder="MODALITY1, PACS_MAIN"></div>
         <div class="field"><label data-i18n="settings.scp_allowed_hosts">Allowed sender hosts (Storage SCP)</label><input id="set-ae-allowed-hosts" placeholder="10.1.2.3, 10.20.0.0/16"></div>
       </div>
+      <div class="field" style="flex-direction:row; align-items:center; gap:10px; flex-wrap:nowrap">
+        <input type="checkbox" id="set-ae-require-called" style="width:16px; height:16px; flex-shrink:0; cursor:pointer">
+        <label for="set-ae-require-called" style="margin:0; cursor:pointer" data-i18n="settings.require_called_aet">Refuse senders that call this receiver by another AE title</label>
+      </div>
       <p style="font-size:12px; color:#888; margin:6px 0 0" data-i18n="settings.allowlist_note">
         Comma-separated. Leave empty to accept every sender. Hosts are IP addresses or CIDR networks. Applies the next time the listener is started.
       </p>
@@ -2975,13 +2981,14 @@
         <div class="field" style="max-width:120px"><label data-i18n="settings.web_port">Port</label><input id="set-web-port" type="number" min="1" max="65535" value="5000"></div>
       </div>
       <p style="font-size:12px; color:#888; margin:6px 0 0" data-i18n="settings.web_note">
-        Changes take effect after restarting the application.
+        127.0.0.1 = only this computer, 0.0.0.0 = the whole network. Changes take effect after restarting the application.
       </p>
     </div>
     <div class="card">
       <h3 data-i18n="settings.security">Security</h3>
       <div class="field-grid">
         <div class="field" style="max-width:220px"><label data-i18n="settings.session_timeout">Log out after inactivity (minutes)</label><input id="set-session-timeout" type="number" min="1" max="720" value="30"></div>
+        <div class="field" style="max-width:220px"><label data-i18n="settings.max_upload">Largest upload (MB)</label><input id="set-max-upload" type="number" min="1" max="102400" value="2048"></div>
         <div class="field" style="max-width:220px"><label data-i18n="settings.audit_retention">Keep audit log (days)</label><input id="set-audit-retention" type="number" min="1" max="3650" value="365"></div>
       </div>
       <p style="font-size:12px; color:#888; margin:6px 0 10px" data-i18n="settings.audit_retention_note">
@@ -3060,7 +3067,7 @@
       <div class="field-grid">
         <div class="field" style="max-width:160px">
           <label data-i18n="settings.log_level">Log Level</label>
-          <select id="set-log-level">
+          <select id="set-log-level" data-admin-only>
             <option value="DEBUG">DEBUG</option>
             <option value="INFO" selected>INFO</option>
             <option value="WARNING">WARNING</option>
@@ -3868,7 +3875,7 @@
                              background:var(--bg); border:1px solid var(--border);
                              color:var(--text); border-radius:4px; margin-top:4px"></textarea>
             <div style="display:flex; gap:6px; margin-top:4px">
-              <button class="btn" style="font-size:11px" onclick="dzOrmMapSave()" data-i18n="dicomize.orm_map_save">Save mapping</button>
+              <button class="btn" style="font-size:11px" onclick="dzOrmMapSave()" data-admin-only data-i18n="dicomize.orm_map_save">Save mapping</button>
               <span id="dz-orm-map-status" style="font-size:11px; color:#888; align-self:center"></span>
             </div>
           </details>

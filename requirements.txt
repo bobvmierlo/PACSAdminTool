@@ -16,6 +16,9 @@ numpy~=2.5
 # burned-in annotation blackout (Apache-2.0).
 python-gdcm~=3.2
 
+# Regular expressions with a time limit (conditions of the relay)
+regex>=2026.1
+
 # HL7
 hl7~=0.6
 

@@ -16,6 +16,9 @@ pillow>=13.0.0
 # relay can black out burned-in text in compressed images (Apache-2.0).
 python-gdcm~=3.2
 
+# Regular expressions with a time limit (conditions of the relay)
+regex>=2026.1
+
 # HL7
 hl7~=0.6
 

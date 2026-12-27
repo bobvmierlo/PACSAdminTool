@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from flask import Blueprint, jsonify, request, send_file
 
+from config.fileutil import write_json_atomic
 from config.manager import APP_DIR
 from dicom import save_dataset
 
@@ -71,9 +72,7 @@ def _load_anon_profiles() -> dict:
 
 
 def _save_anon_profiles(profiles: dict) -> None:
-    os.makedirs(APP_DIR, exist_ok=True)
-    with open(_ANON_PROFILES_PATH, "w", encoding="utf-8") as fh:
-        json.dump(profiles, fh, indent=2)
+    write_json_atomic(_ANON_PROFILES_PATH, profiles, indent=2)
 
 
 def _tag_str_to_tuple(tag_str: str) -> tuple[int, int] | None:
@@ -967,15 +966,19 @@ def dicom_anonymize():
     anon = _Anonymizer(request.form)
     zip_buf = io.BytesIO(); count = 0
     with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        for f in files:
+        for number, f in enumerate(files, 1):
+            # Neither the files nor the report may carry the original name:
+            # that often holds the patient's name, and could contain "../".
+            f.filename = f"{number:05d}.dcm"
             data = anon.process(f)
             if data is None:
                 continue
-            zf.writestr(f.filename or f"anon_{count}.dcm", data)
+            zf.writestr(f.filename, data)
             count += 1
         report = ""
         if anon.errors:
-            report += ("The following files are NOT in this archive:\n\n"
+            report += ("Files are numbered in the order they were chosen.\n\n"
+                       "The following files are NOT in this archive:\n\n"
                        + "\n".join(anon.errors) + "\n\n")
         if anon.warnings:
             report += ("The following files need manual review:\n\n"

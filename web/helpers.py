@@ -45,6 +45,20 @@ def _client_room() -> str:
     return room
 
 
+def disconnect_browsers(room: str) -> None:
+    """Close the live connections in *room*: a session id or ``user:<name>``."""
+    server = ctx.socketio.server
+    if server is None:
+        return
+    try:
+        for sid, *_ in list(server.manager.get_participants("/", room)):
+            server.disconnect(sid, namespace="/")
+    except KeyError:
+        pass                      # nobody in that room
+    except Exception:
+        logger.warning("Could not close the live connections of %s", room, exc_info=True)
+
+
 def _log(room: str, message: str, level: str = "info", to: str | None = None) -> None:
     """Emit a log line and mirror it to the file log.
 

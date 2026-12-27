@@ -316,7 +316,7 @@ paths:
 
     post:
       tags: [Config]
-      summary: Save updated configuration (partial update — only sent keys are changed)
+      summary: Save updated configuration (partial update — only sent keys are changed) (administrators only)
       requestBody:
         required: true
         content:
@@ -334,7 +334,7 @@ paths:
   /api/logs/files:
     get:
       tags: [Logs]
-      summary: List available log files
+      summary: List available log files (administrators only)
       responses:
         "200":
           description: Log file list
@@ -361,7 +361,7 @@ paths:
   /api/logs/content:
     get:
       tags: [Logs]
-      summary: Return the last N lines of a log file
+      summary: Return the last N lines of a log file (administrators only)
       parameters:
         - in: query
           name: file
@@ -1189,7 +1189,7 @@ paths:
   /api/scp/start:
     post:
       tags: [SCP]
-      summary: Start the DICOM Storage SCP (receiver)
+      summary: Start the DICOM Storage SCP (receiver) (administrators only)
       requestBody:
         content:
           application/json:
@@ -1211,7 +1211,7 @@ paths:
   /api/scp/stop:
     post:
       tags: [SCP]
-      summary: Stop the DICOM Storage SCP
+      summary: Stop the DICOM Storage SCP (administrators only)
       responses:
         "200":
           $ref: "#/components/responses/Ok"
@@ -1515,7 +1515,7 @@ paths:
   /api/hl7/listener/start:
     post:
       tags: [HL7]
-      summary: Start the MLLP listener
+      summary: Start the MLLP listener (administrators only)
       requestBody:
         content:
           application/json:
@@ -1535,7 +1535,7 @@ paths:
   /api/hl7/listener/stop:
     post:
       tags: [HL7]
-      summary: Stop the MLLP listener
+      summary: Stop the MLLP listener (administrators only)
       responses:
         "200":
           $ref: "#/components/responses/Ok"

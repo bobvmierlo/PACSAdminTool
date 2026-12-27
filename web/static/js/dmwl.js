@@ -46,7 +46,7 @@ function exportDMWLCsv() {
   const header = "PatientID,PatientName,Accession,Modality,ScheduledDate,StationAET,Procedure\n";
   const rows   = dmwlResults.map(r =>
     [r.PatientID, r.PatientName, r.Accession, r.Modality,
-     r.ScheduledDate, r.StationAET, r.Procedure].map(v => `"${v}"`).join(",")
+     r.ScheduledDate, r.StationAET, r.Procedure].map(csvCell).join(",")
   ).join("\n");
   downloadText("worklist.csv", header + rows, "text/csv");
 }

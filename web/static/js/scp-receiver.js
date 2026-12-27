@@ -14,6 +14,7 @@ let scpFileCount = 0;
  */
 async function _ensureScpRunningForMove() {
   if (scpRunning) return true;
+  if (!isAdminUser()) { toast(i18n("scp.ask_admin_start"), "warn"); return false; }
   const ok = await _dialog({
     title:   "DICOM Receiver not running",
     message: "The C-MOVE will send files to your local DICOM Receiver, but it is currently stopped.\n\nStart the DICOM Receiver now and continue?",

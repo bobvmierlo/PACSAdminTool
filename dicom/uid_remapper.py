@@ -69,7 +69,7 @@ def remap_uids(
     mapping: list[dict] = []
     zip_buf = io.BytesIO()
     with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        for name, ds in datasets:
+        for number, (name, ds) in enumerate(datasets, 1):
             changes: list[dict] = []
 
             old_study = str(getattr(ds, "StudyInstanceUID", ""))
@@ -100,7 +100,9 @@ def remap_uids(
 
             out = io.BytesIO()
             save_dataset(ds, out)
-            zf.writestr(name, out.getvalue())
+            # Not the original name: that often holds the patient's name, and
+            # could contain "../".
+            zf.writestr(f"{number:05d}.dcm", out.getvalue())
             mapping.append({"file": name, "changes": changes})
 
     zip_buf.seek(0)

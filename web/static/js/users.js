@@ -188,6 +188,12 @@ function _applyAdminSettingsUI() {
   wrap.querySelectorAll("input, select, textarea, button").forEach(el => {
     el.disabled = readOnly;
   });
+  // Things outside the settings page that only an administrator can do.
+  document.body.classList.toggle("not-admin", readOnly);
+  document.querySelectorAll("[data-admin-only]").forEach(el => {
+    el.disabled = readOnly;
+    el.title = readOnly ? i18n("common.admin_only") : "";
+  });
 }
 
 async function initAuthUI() {

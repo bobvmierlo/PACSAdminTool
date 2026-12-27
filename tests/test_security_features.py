@@ -187,9 +187,9 @@ class TestSessions:
 
 class TestAuditAccess:
     def test_regular_user_cannot_see_audit_log(self, regular):
-        files = [f["name"] for f in regular.get("/api/logs/files").get_json()["files"]]
-        assert not any(f.startswith("audit.log") for f in files)
-        assert regular.get("/api/logs/content?file=audit.log").status_code == 403
+        assert regular.get("/api/logs/files").status_code == 403
+        for name in ("audit.log", "AUDIT.LOG", "pacs_admin.log"):
+            assert regular.get(f"/api/logs/content?file={name}").status_code == 403
         assert regular.get("/api/dashboard").get_json()["recent_audit"] == []
 
     def test_admin_sees_audit_log(self, admin):

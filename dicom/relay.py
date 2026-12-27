@@ -504,7 +504,7 @@ class RelayPipeline:
         import pydicom
         from dicom import save_dataset
         from dicom.deid import pixels as px
-        from dicom.deid.conditions import parse_condition
+        from dicom.deid.conditions import ConditionTimeout, parse_condition
         from dicom.deid.profile import hmac_hex, date_shift_days
         from dicom.deid.store import UnknownPatient
 
@@ -575,7 +575,10 @@ class RelayPipeline:
         # 4. Pixels (before the header is stripped: rules match on it)
         extra_methods = []
         if (c.get("pixel") or {}).get("enabled", True) and "PixelData" in ds:
-            sig = px.find_signature(ds, self.manager.site_signatures(), use_builtin=False)
+            try:
+                sig = px.find_signature(ds, self.manager.site_signatures(), use_builtin=False)
+            except ConditionTimeout as exc:
+                return self._to_quarantine(path, meta, "pixel_error", str(exc), ds=ds)
             if sig:
                 try:
                     px.apply_blackout(ds, sig.regions)

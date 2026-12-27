@@ -98,7 +98,7 @@ python main.py
 
 ```bash
 # 1. Install dependencies
-pip install pydicom pynetdicom hl7 flask flask-socketio simple-websocket
+pip install -r requirements-web.txt
 
 # 2. (Optional) Install system tray support
 pip install pystray Pillow
@@ -110,11 +110,15 @@ python webmain.py
 #    http://localhost:5000
 ```
 
-To allow other PCs on your network to connect:
+A new installation is only reachable from the computer it runs on. To allow
+other PCs on your network to connect, set **Settings → Web Server → Host** to
+`0.0.0.0` and restart, or start it with:
 ```bash
 python webmain.py --host 0.0.0.0
 # Others can reach it at http://<your-ip>:5000
 ```
+Serve it over HTTPS then (see below). The Docker image always listens on the
+network, and installations from before this change keep their setting.
 
 To use a different port:
 ```bash
@@ -123,7 +127,7 @@ python webmain.py --port 8080
 
 To enable debug mode with auto-reload:
 ```bash
-python webmain.py --debug
+python webmain.py --debug --host 127.0.0.1
 ```
 
 ### HTTPS / TLS
@@ -188,7 +192,7 @@ Docker Compose, reachable only from the proxy on the same host:
 
 Until the first administrator exists, `/setup` asks for a one-time **setup
 code**, so whoever reaches the server first cannot claim it. The code is
-printed to the console and the log at startup and stored in `setup_code.txt`
+printed to the console at startup and stored in `setup_code.txt`
 in the data folder (Docker: `docker logs pacsadmintool`). The file is removed
 once the administrator account has been created. For automated deployments
 you can preset the code with the `PACS_SETUP_CODE` environment variable.
@@ -198,6 +202,13 @@ you can preset the code with the `PACS_SETUP_CODE` environment variable.
 - Users are logged out after **30 minutes** without activity (configurable in
   Settings → Security). Changing a password or deleting a user ends that
   user's other sessions immediately.
+- A session lasts at most **12 hours**, and logging out ends it on the server
+  too: a copied cookie no longer works.
+- After 5 wrong passwords for an account from one address, that address has to
+  wait a minute between attempts. Addresses that logged in to the account before are not
+  affected by guesses made elsewhere.
+- Only administrators can read the logs, start or stop the DICOM receiver and
+  the HL7 listener, and change settings that apply to everyone.
 - The **audit log** (`logs/audit.log`) records logins, configuration changes
   and every access to patient data: queries with their search criteria and
   the patient IDs returned, and opening received images, series and HL7
@@ -211,6 +222,24 @@ you can preset the code with the `PACS_SETUP_CODE` environment variable.
   data directory can still replace both.
 - The whole log folder is capped at **500 MB**; when that is reached the
   oldest logs are removed first (application logs before audit logs).
+
+### Limits and network access
+
+- **Who may send:** the DICOM receiver and the HL7 listener accept every sender
+  until you fill in the allowed AE titles and addresses in Settings. The
+  dashboard warns administrators while a listener is open to everyone.
+- **DICOMweb:** regular users can only use servers that an administrator added
+  to the system presets. Stored passwords and tokens are never shown again and
+  are not part of an exported configuration. They are stored readable in
+  `config.json`, so protect the data folder.
+- **Uploads** are limited to 2 GB per request (Settings → Security), pictures to
+  60 million pixels and HL7 messages to 20 MB.
+- **Files** are only readable by the account the program runs as. On Linux you
+  can set `PACS_UMASK` (e.g. `027`) if a group must read the received images.
+- The built-in web server is meant for a small group of users. On a larger
+  network, put a reverse proxy in front of it.
+- The Docker container runs as root, but without extra system rights when you
+  use the supplied `docker-compose.yml`.
 
 ---
 
@@ -739,7 +768,7 @@ stored in `hl7_templates/` in the data directory, so they survive an update.
 ## Requirements
 
 **Desktop version:**
-- Python 3.10+
+- Python 3.12+
 - pynetdicom
 - pydicom
 - hl7

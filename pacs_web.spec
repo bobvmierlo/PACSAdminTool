@@ -32,7 +32,7 @@ all_hidden    = (
     + pydicom_hiddenimports
     + collect_submodules('pynetdicom')
     + collect_submodules('pydicom')
-    + ['hl7', 'flask', 'flask_socketio',
+    + ['hl7', 'regex', 'flask', 'flask_socketio',
        'simple_websocket', 'engineio', 'socketio',
        'engineio.async_drivers.threading',
        'engineio.async_threading',

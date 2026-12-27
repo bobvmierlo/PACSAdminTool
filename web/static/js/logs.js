@@ -13,7 +13,10 @@ async function initLogViewer() {
   try {
     const res  = await fetch("/api/logs/files");
     const data = await res.json();
-    if (!data.ok) return;
+    if (!data.ok) {
+      document.getElementById("log-meta").textContent = data.error;
+      return;
+    }
     const sel = document.getElementById("log-file-select");
     sel.innerHTML = "";
     for (const f of data.files) {

@@ -15,11 +15,15 @@ from __future__ import annotations
 
 import io
 import logging
+import re
 import zipfile
 
-from flask import Blueprint, jsonify, request, send_file
+from flask import Blueprint, jsonify, request, send_file, session
 
+import web.context as ctx
+from config.secrets import MASK, same_server
 from web.audit import log as _audit
+from web.auth import get_user_settings, is_admin
 from web.helpers import _req_ip, _req_user
 
 logger = logging.getLogger(__name__)
@@ -65,15 +69,74 @@ def _build_auth_and_headers(auth_type: str, username: str,
     return auth, headers
 
 
-def _server_cfg(d: dict) -> tuple[str, str, str, str, str]:
-    """Extract (base_url, auth_type, username, password, token) from a dict."""
-    return (
-        d.get("base_url", "").rstrip("/"),
-        d.get("auth_type", "none"),
-        d.get("username", ""),
-        d.get("password", ""),
-        d.get("token",    ""),
-    )
+class _Refused(ValueError):
+    """The request is not allowed or not valid; the text says why."""
+
+
+def _server_cfg(d) -> tuple[str, str, str, str, str]:
+    """(base_url, auth_type, username, password, token) for a request.
+
+    The page only knows a mask for the password or token of a system preset;
+    it is replaced here by the stored one, but only for the same server and
+    username. Users who are not an administrator may only reach servers that
+    an administrator has set up as a system preset: otherwise anyone with an
+    account could let this server fetch any address in the network.
+    """
+    values = {key: str(d.get(key) or "") for key in
+              ("base_url", "auth_type", "username", "password", "token")}
+    base_url = values["base_url"].strip().rstrip("/")
+    if not base_url:
+        raise _Refused("base_url is required")
+    if len(base_url) > _MAX_URL_LEN:
+        raise _Refused("base_url too long")
+    if not base_url.lower().startswith(("http://", "https://")):
+        raise _Refused("base_url must start with http:// or https://")
+    system = [p for p in ctx.config.get("dicomweb_presets") or []
+              if same_server(p.get("base_url"), base_url)]
+    if not system and not is_admin():
+        raise _Refused("Only DICOMweb servers that an administrator added to the system "
+                       "presets can be used.")
+    if MASK in (values["password"], values["token"]):
+        own = get_user_settings(session.get("username", "")).get("dicomweb_presets") or []
+        known = system + [p for p in own if isinstance(p, dict)
+                          and same_server(p.get("base_url"), base_url)]
+        for key in ("password", "token"):
+            if values[key] == MASK:
+                stored = next((p[key] for p in known if p.get(key) and p[key] != MASK
+                               and (p.get("username") or "") == values["username"]), None)
+                if stored is None:
+                    raise _Refused("Enter the password or token again: the stored one "
+                                   "belongs to another server or username.")
+                values[key] = stored
+    return (base_url, values["auth_type"] or "none", values["username"],
+            values["password"], values["token"])
+
+
+_UID_RE = re.compile(r"[0-9][0-9.]{0,127}")
+
+
+def _uid(value, name: str) -> str:
+    """A UID for use in a URL; anything else could point to another path."""
+    uid = str(value or "").strip()
+    if uid and not _UID_RE.fullmatch(uid):
+        raise _Refused(f"{name} is not a valid UID")
+    return uid
+
+
+def _check(resp):
+    """Raise for an error answer, and for a redirect: following one would
+    reach a server that nobody configured."""
+    if resp.is_redirect:
+        raise RuntimeError(f"HTTP {resp.status_code}: the server redirects to "
+                           f"{resp.headers.get('Location', '?')[:300]}. "
+                           "Use that address in the preset if it is correct.")
+    resp.raise_for_status()
+
+
+@bp.errorhandler(_Refused)
+def _refused(exc):
+    logger.warning("DICOMweb request refused: %s", exc)
+    return jsonify({"ok": False, "error": str(exc)}), 400
 
 
 def _parse_multipart_to_parts(content: bytes, boundary: bytes) -> list[bytes]:
@@ -132,15 +195,13 @@ def dicomweb_qido():
     d = request.get_json(silent=True) or {}
 
     base_url, auth_type, username, password, token = _server_cfg(d)
-    if not base_url:
-        return jsonify({"ok": False, "error": "base_url is required"}), 400
-    if len(base_url) > _MAX_URL_LEN:
-        return jsonify({"ok": False, "error": "base_url too long"}), 400
 
     level      = d.get("level", "studies")   # studies | series | instances
-    study_uid  = d.get("study_uid",  "").strip()
-    series_uid = d.get("series_uid", "").strip()
-    params     = d.get("params", {})
+    study_uid  = _uid(d.get("study_uid"), "study_uid")
+    series_uid = _uid(d.get("series_uid"), "series_uid")
+    params     = d.get("params") or {}
+    if not isinstance(params, dict):
+        raise _Refused("params must be an object")
 
     # Build the QIDO-RS URL according to level
     if level == "series":
@@ -166,8 +227,9 @@ def dicomweb_qido():
     try:
         requests = _get_requests()
         resp = requests.get(url, params=params, headers=headers,
-                            auth=auth, timeout=_QIDO_TIMEOUT)
-        resp.raise_for_status()
+                            auth=auth, timeout=_QIDO_TIMEOUT,
+                            allow_redirects=False)
+        _check(resp)
         results = resp.json() if resp.content else []
         if not isinstance(results, list):
             results = [results]
@@ -198,14 +260,7 @@ def dicomweb_qido():
 @bp.route("/api/dicomweb/stow", methods=["POST"])
 def dicomweb_stow():
     """STOW-RS: Upload DICOM files to a DICOMweb server."""
-    base_url   = request.form.get("base_url",   "").strip().rstrip("/")
-    auth_type  = request.form.get("auth_type",  "none")
-    username   = request.form.get("username",   "")
-    password   = request.form.get("password",   "")
-    token      = request.form.get("token",      "")
-
-    if not base_url:
-        return jsonify({"ok": False, "error": "base_url is required"}), 400
+    base_url, auth_type, username, password, token = _server_cfg(request.form)
 
     files = request.files.getlist("files[]")
     if not files:
@@ -237,8 +292,9 @@ def dicomweb_stow():
     try:
         requests = _get_requests()
         resp = requests.post(url, data=body.getvalue(), headers=headers,
-                             auth=auth, timeout=_STOW_TIMEOUT)
-        resp.raise_for_status()
+                             auth=auth, timeout=_STOW_TIMEOUT,
+                             allow_redirects=False)
+        _check(resp)
         result = resp.json() if resp.content else {}
 
         _audit("dicomweb.stow", ip=_req_ip(), user=_req_user(),
@@ -262,12 +318,10 @@ def dicomweb_wado():
     d = request.get_json(silent=True) or {}
 
     base_url, auth_type, username, password, token = _server_cfg(d)
-    if not base_url:
-        return jsonify({"ok": False, "error": "base_url is required"}), 400
 
-    study_uid    = d.get("study_uid",    "").strip()
-    series_uid   = d.get("series_uid",   "").strip()
-    instance_uid = d.get("instance_uid", "").strip()
+    study_uid    = _uid(d.get("study_uid"), "study_uid")
+    series_uid   = _uid(d.get("series_uid"), "series_uid")
+    instance_uid = _uid(d.get("instance_uid"), "instance_uid")
 
     if not study_uid:
         return jsonify({"ok": False, "error": "study_uid is required"}), 400
@@ -287,8 +341,8 @@ def dicomweb_wado():
     try:
         requests = _get_requests()
         resp = requests.get(url, headers=headers, auth=auth,
-                            timeout=_WADO_TIMEOUT)
-        resp.raise_for_status()
+                            timeout=_WADO_TIMEOUT, allow_redirects=False)
+        _check(resp)
 
         content_type = resp.headers.get("Content-Type", "")
         zip_bytes    = _multipart_to_zip(resp.content, content_type)
@@ -328,8 +382,6 @@ def dicomweb_test():
     d = request.get_json(silent=True) or {}
 
     base_url, auth_type, username, password, token = _server_cfg(d)
-    if not base_url:
-        return jsonify({"ok": False, "error": "base_url is required"}), 400
 
     auth, headers = _build_auth_and_headers(
         auth_type, username, password, token,
@@ -339,8 +391,9 @@ def dicomweb_test():
     try:
         requests = _get_requests()
         resp = requests.get(url, params={"limit": "1"},
-                            headers=headers, auth=auth, timeout=10)
-        resp.raise_for_status()
+                            headers=headers, auth=auth, timeout=10,
+                            allow_redirects=False)
+        _check(resp)
         return jsonify({"ok": True,
                         "status_code": resp.status_code,
                         "message": f"HTTP {resp.status_code} OK"})

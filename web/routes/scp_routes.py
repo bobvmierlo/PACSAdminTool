@@ -9,9 +9,10 @@ from flask import Blueprint, jsonify, request
 import pydicom
 
 import web.context as ctx
+from dicom import check_pixel_size
 from dicom.video import is_video_transfer_syntax, video_for_playback
 from web.audit import log as _audit, log_view as _audit_view, patient_ids
-from web.auth import is_admin, require_login
+from web.auth import is_admin, require_admin, require_login
 from web.helpers import (
     _bad_request,
     _cleanup_scp_storage,
@@ -33,6 +34,7 @@ bp = Blueprint("scp", __name__)
 
 
 @bp.route("/api/scp/start", methods=["POST"])
+@require_admin
 def scp_start():
     """Start the DICOM Storage SCP (the DICOM Receiver)."""
     d        = request.get_json(silent=True) or {}
@@ -67,7 +69,8 @@ def scp_start():
                                         storage_dir=save_dir, log_callback=on_log,
                                         n_event_callback=on_commit, tls=_dicom_tls(),
                                         allowed_calling_aes=local_cfg.get("allowed_calling_aes"),
-                                        allowed_hosts=local_cfg.get("allowed_hosts"))
+                                        allowed_hosts=local_cfg.get("allowed_hosts"),
+                                        require_called_aet=bool(local_cfg.get("require_called_aet")))
         try:
             ctx._scp_listener.start()
             ctx._last_scp_storage_dir = save_dir
@@ -83,6 +86,7 @@ def scp_start():
 
 
 @bp.route("/api/scp/stop", methods=["POST"])
+@require_admin
 def scp_stop():
     """Stop the DICOM Storage SCP."""
     with ctx._listener_lock:
@@ -200,7 +204,8 @@ def _render_frame(fpath: str, frame: int = 0):
         raise ValueError("This is a video instance — play it instead of "
                          "rendering it as a still image.")
 
-    arr = ds.pixel_array.astype(float)
+    check_pixel_size(ds)
+    arr = ds.pixel_array
 
     # Multi-frame (e.g. multi-frame CT in one file). A single-frame colour
     # image is also 3-D — (rows, cols, samples) — so the frame count, not the
@@ -211,6 +216,7 @@ def _render_frame(fpath: str, frame: int = 0):
         total = arr.shape[0]
         frame = max(0, min(frame, total - 1))
         arr   = arr[frame]
+    arr = arr.astype(float)      # only the frame shown: this is 8 bytes a value
 
     modality = str(getattr(ds, "Modality", ""))
     wc = float(getattr(ds, "WindowCenter", 0) or 0)
@@ -852,9 +858,22 @@ def dashboard():
         scp_running = bool(ctx._scp_listener and ctx._scp_listener.running)
         scp_ae      = ctx._scp_listener.ae_title if ctx._scp_listener else None
         hl7_running = bool(ctx._hl7_listener and ctx._hl7_listener.running)
+        scp_open    = scp_running and ctx._scp_listener.open_to_everyone
+        hl7_open    = hl7_running and not ctx._hl7_listener.allowed_networks
+
+    # Settings that need attention, for the people who can change them.
+    security = []
+    if is_admin():
+        tls = _dicom_tls()
+        security = [name for name, applies in (
+            ("scp_open", scp_open),
+            ("hl7_open", hl7_open),
+            ("dicom_tls_no_ca", bool(tls) and not tls.get("ca_file")),
+        ) if applies]
 
     return jsonify({
         "ok":           True,
+        "security":     security,
         "recent_audit": recent_audit,
         "scp_running":  scp_running,
         "scp_ae":       scp_ae,

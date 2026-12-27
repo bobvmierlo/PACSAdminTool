@@ -17,6 +17,8 @@ import struct
 import subprocess
 import tempfile
 
+from . import MAX_IMAGE_PIXELS
+
 logger = logging.getLogger(__name__)
 
 
@@ -345,7 +347,10 @@ def image_to_dicom(image_bytes: bytes, filename: str, metadata: dict,
     TRANSFER_SYNTAX = "1.2.840.10008.1.2.1"           # Explicit VR Little Endian
 
     try:
-        img = Image.open(io.BytesIO(image_bytes))
+        img = Image.open(io.BytesIO(image_bytes))     # reads the size, not the pixels yet
+        if img.width * img.height > MAX_IMAGE_PIXELS:
+            raise ValueError(f"{img.width} x {img.height} pixels is too large (limit "
+                             f"{MAX_IMAGE_PIXELS // 1_000_000} million pixels)")
         img = img.convert("RGB")
     except Exception as exc:
         raise ValueError(f"Cannot open image '{filename}': {exc}") from exc
@@ -521,7 +526,8 @@ def video_to_multiframe_dicom(video_bytes: bytes, filename: str, metadata: dict,
     try:
         result = subprocess.run(
             [
-                "ffmpeg", "-y",
+                "ffmpeg", "-y", "-nostdin",
+                "-protocol_whitelist", "file",   # never fetch what the video refers to
                 "-i", in_path,
                 "-vf", f"fps={fps_limit}",
                 "-q:v", "3",            # JPEG quality (2 = best … 31 = worst)

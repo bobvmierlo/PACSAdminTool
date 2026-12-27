@@ -9,8 +9,9 @@ from datetime import datetime
 from flask import Blueprint, jsonify, request
 
 import web.context as ctx
+from config.fileutil import write_json_atomic
 from web.audit import log as _audit, log_view as _audit_view
-from web.auth import require_login
+from web.auth import require_admin, require_login
 from web.helpers import _bad_request, _client_room, _log, _req_ip, _req_user, _require_hl7_fields
 
 logger = logging.getLogger(__name__)
@@ -48,9 +49,7 @@ def _history_append(entry: dict) -> None:
         del entries[_HISTORY_MAX:]
         path = _history_path()
         try:
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path, "w", encoding="utf-8") as fh:
-                json.dump(entries, fh)
+            write_json_atomic(path, entries)
         except OSError:
             logger.exception("Could not persist HL7 history")
 
@@ -189,6 +188,7 @@ def hl7_send():
 
 
 @bp.route("/api/hl7/listener/start", methods=["POST"])
+@require_admin
 def hl7_listener_start():
     """Start the HL7 MLLP listener."""
     d = request.get_json(silent=True) or {}
@@ -201,7 +201,7 @@ def hl7_listener_start():
             f"'port' must be an integer between 1 and 65535, got: {d.get('port')!r}.")
     debug = bool(d.get("debug", False))
 
-    from hl7_module.messaging import ACK_CODES, HL7Listener
+    from hl7_module.messaging import ACK_CODES, HL7Listener, shorten
     ack_code = str(d.get("ack_code", "AA")).upper()
     if ack_code not in ACK_CODES:
         return _bad_request(f"'ack_code' must be one of {list(ACK_CODES)}, got: {d.get('ack_code')!r}.")
@@ -212,6 +212,8 @@ def hl7_listener_start():
 
         def on_message(msg, addr):
             ts_iso = datetime.now().isoformat(timespec="seconds")
+            # Shown and kept shortened when it is huge (an embedded document).
+            msg = shorten(msg)
             _history_append({"ts": ts_iso, "from": f"{addr[0]}:{addr[1]}",
                              "message": msg})
             ctx.socketio.emit("hl7_message", {
@@ -236,6 +238,9 @@ def hl7_listener_start():
             _audit("hl7.listener.start", ip=_req_ip(), user=_req_user(),
                    detail={"port": port, "ack_code": ack_code})
             ack_note = "" if ack_code == "AA" else f" (returning {ack_code} ACKs)"
+            if not ctx._hl7_listener.allowed_networks:
+                _log("hl7_recv", "Every system on the network can send to this listener. "
+                     "Set the allowed sender hosts to restrict it.", "warn")
             return jsonify({"ok": True, "message": f"HL7 listener started on port {port}{ack_note}"})
         except Exception as e:
             logger.exception("HL7 Listener start failed")
@@ -245,6 +250,7 @@ def hl7_listener_start():
 
 
 @bp.route("/api/hl7/listener/stop", methods=["POST"])
+@require_admin
 def hl7_listener_stop():
     """Stop the HL7 MLLP listener."""
     with ctx._listener_lock:

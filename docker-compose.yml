@@ -25,6 +25,13 @@ services:
       # over the Docker daemon on the host — only enable it on hosts you trust.
       #- /var/run/docker.sock:/var/run/docker.sock
 
+    # The program needs no special rights on the system. Remove these lines
+    # only if you use one-click updates and they stop working.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
     # Mirrors the image's HEALTHCHECK so health reporting also works with
     # images built before the HEALTHCHECK was added to the Dockerfile.
     healthcheck:
